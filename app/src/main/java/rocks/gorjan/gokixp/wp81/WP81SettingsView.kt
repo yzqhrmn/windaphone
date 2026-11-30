@@ -91,7 +91,10 @@ class WP81SettingsView(
     var onHideNavBarChanged: ((Boolean) -> Unit)? = null
 
     /** Fired when the shell is set to take the whole display, or to leave the system bars. */
-    var onFullscreenChanged: ((Boolean) -> Unit)? = null
+    var onHideSystemStatusBarChanged: ((Boolean) -> Unit)? = null
+
+    /** Fired when Android's gesture/navigation bar is hidden, or given back. */
+    var onHideSystemNavBarChanged: ((Boolean) -> Unit)? = null
 
     /** Fired when the pull-down is pointed at the Action Center, or back at Android's shade. */
     var onActionCenterChanged: ((Boolean) -> Unit)? = null
@@ -196,6 +199,13 @@ class WP81SettingsView(
     private val categoryColumns = LinkedHashMap<Category, LinearLayout>()
     private val categoryRows = LinkedHashMap<Category, ActionRow>()
 
+    /** The settings pivot; see [buildPivot]. Declared ahead of init, which builds it. */
+    private val pivot = MetroPanorama(context, palette)
+
+    /** Which category each pivot page is, in order; null for the pages that are not one. */
+    private val pivotPages = mutableListOf<Category?>()
+
+
     private val accentGrid = LinearLayout(context)
     private val backgroundRow = LinearLayout(context)
     private val wallpaperStrip = LinearLayout(context)
@@ -269,6 +279,16 @@ class WP81SettingsView(
      * worth putting back to the accent on a plain Start screen too, and a switch that
      * appears only once a picture is set is one the user has no way of finding.
      */
+    /** Through the tiles (WP8.1) or fixed behind them (Windows 10 Mobile). */
+    var onBackgroundModeChanged: ((String) -> Unit)? = null
+    private var backgroundMode = "tiles"
+    private val backgroundModeRows = mutableListOf<View>()
+
+    fun setBackgroundMode(mode: String) {
+        backgroundMode = mode
+        repaintNavOptions()
+    }
+
     private val hideColorsRow =
         SwitchRow("hide custom tile colors") { on -> onHideTileColorsChanged?.invoke(on) }
 
@@ -341,12 +361,33 @@ class WP81SettingsView(
      * that is missing. Its stored answer is untouched, so the keys come back wearing
      * whatever they were. See [setScreenControls].
      */
-    private val hideNavBarRow = SwitchRow("hide the navigation bar") { on ->
-        // From here rather than on the host's way back, for the same reason the dim
-        // slider appears with its own switch: the row it hides is directly below this
-        // one and should go as the switch is thrown.
-        accentNavBarRow.setVisible(!on)
-        onHideNavBarChanged?.invoke(on)
+    var onNavBarAutoHideChanged: ((Boolean) -> Unit)? = null
+
+    /** The keys slide away while scrolling down; meaningless once they are hidden outright. */
+    private val autoHideNavBarRow =
+        SwitchRow("hide the navigation bar while scrolling") { on -> onNavBarAutoHideChanged?.invoke(on) }
+
+    fun setNavBarAutoHide(on: Boolean) = autoHideNavBarRow.set(on)
+
+    var onNavBarEverywhereChanged: ((Boolean) -> Unit)? = null
+
+    /** The keys drawn over other apps by the accessibility service. */
+    private val everywhereNavBarRow =
+        SwitchRow("show the navigation bar over other apps") { on -> onNavBarEverywhereChanged?.invoke(on) }
+
+    fun setNavBarEverywhere(on: Boolean) = everywhereNavBarRow.set(on)
+
+    /** The master switch: off takes the keys away everywhere, launcher and other apps. */
+    private val hideNavBarRow = SwitchRow("navigation bar") { shown ->
+        showNavBarExtras(shown)
+        onHideNavBarChanged?.invoke(!shown)
+    }
+
+    /** Everything about the keys that means nothing once they are switched off. */
+    private val navBarExtras = mutableListOf<View>()
+
+    private fun showNavBarExtras(shown: Boolean) {
+        for (v in navBarExtras) v.visibility = if (shown) VISIBLE else GONE
     }
 
     /**
@@ -360,8 +401,29 @@ class WP81SettingsView(
      * The bars come back on a swipe from the edge and leave again by themselves, which is
      * what Android does for anything running full screen.
      */
-    private val fullscreenRow =
-        SwitchRow("full screen") { on -> onFullscreenChanged?.invoke(on) }
+    var onRotateChanged: ((unfolded: Boolean, on: Boolean) -> Unit)? = null
+    private val rotateFoldedRow = SwitchRow("rotate when folded") { on -> onRotateChanged?.invoke(false, on) }
+    private val rotateUnfoldedRow = SwitchRow("rotate when unfolded") { on -> onRotateChanged?.invoke(true, on) }
+
+    fun setRotation(folded: Boolean, unfolded: Boolean) {
+        rotateFoldedRow.set(folded)
+        rotateUnfoldedRow.set(unfolded)
+    }
+
+    /** Quick toggles in the Action Center with or without their names. */
+    private val toggleLabelsRow = SwitchRow("quick toggle labels") { on ->
+        context.getSharedPreferences(rocks.gorjan.gokixp.MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+            .edit().putBoolean(WP81ActionCenter.PREF_ICON_ONLY, !on).apply()
+    }.also {
+        it.set(!context.getSharedPreferences(rocks.gorjan.gokixp.MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+            .getBoolean(WP81ActionCenter.PREF_ICON_ONLY, false))
+    }
+
+    private val hideSystemStatusRow =
+        SwitchRow("android status bar") { shown -> onHideSystemStatusBarChanged?.invoke(!shown) }
+
+    private val hideSystemNavRow =
+        SwitchRow("android gesture bar") { shown -> onHideSystemNavBarChanged?.invoke(!shown) }
 
     /**
      * The phone's status bar, and what a downward drag from the top of the wall opens.
@@ -401,7 +463,10 @@ class WP81SettingsView(
      * somebody who wants to turn its languages or its dictation on before they start
      * typing. The phone kept keyboard under settings, and so does this.
      */
-    private val keyboardRow = ActionRow("keyboard", ROOT_LABEL_SP) { _ -> onKeyboard?.invoke() }
+    // Named for the keyboard itself, under the "keyboard" header, and with what is inside it
+    // said from the start rather than only once the host has checked it is switched on.
+    private val keyboardRow = ActionRow("metro keyboard", ROOT_LABEL_SP) { _ -> onKeyboard?.invoke() }
+        .also { it.setDetail("theme, languages, typing, vibration & sound, size per screen, clipboard, gifs, dictation") }
 
     /**
      * What this is, who wrote it, and what changed in it.
@@ -433,6 +498,163 @@ class WP81SettingsView(
 
     private val aboutRow = ActionRow("about", ROOT_LABEL_SP) { _ -> onAbout?.invoke() }
 
+    // ---------------------------------------------------------------- search settings
+
+    // ---------------------------------------------------------------- navigation keys
+
+    /** Fired when the keys' size or icon style is picked. */
+    var onNavBarStyleChanged: ((WP81NavBar.Size, Boolean) -> Unit)? = null
+
+    private var selectedNavSize = WP81NavBar.Size.MEDIUM
+    private var selectedNavThin = true
+    private val navOptionRows = mutableListOf<Pair<View, () -> Boolean>>()
+
+    /** One round-marker choice; [isOn] says whether it is the chosen one. */
+    private fun navOption(label: String, first: Boolean, isOn: () -> Boolean, pick: () -> Unit): View {
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(if (first) dp(24) else dp(8), dp(12), dp(8), dp(12))
+            isClickable = true
+            setOnClickListener {
+                pick()
+                repaintNavOptions()
+                onNavBarStyleChanged?.invoke(selectedNavSize, selectedNavThin)
+            }
+            TiltEffect.apply(this)
+        }
+        val marker = View(context)
+        row.addView(marker, LinearLayout.LayoutParams(dp(20), dp(20)))
+        row.addView(TextView(context).apply {
+            text = label
+            textSize = 17f
+            typeface = ResourcesCompat.getFont(context, R.font.segoeui_regular)
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(14) })
+        row.tag = marker
+        navOptionRows.add(row to isOn)
+        return row
+    }
+
+    private fun repaintNavOptions() {
+        for ((row, isOn) in navOptionRows) {
+            (row.tag as View).background = markerDrawable(round = true, on = isOn())
+            ((row as LinearLayout).getChildAt(1) as TextView).setTextColor(palette.foreground)
+        }
+    }
+
+    /** Seeds the size and style choices. */
+    fun setNavBarStyle(size: WP81NavBar.Size, thin: Boolean) {
+        selectedNavSize = size
+        selectedNavThin = thin
+        repaintNavOptions()
+    }
+
+    /** Fired after any search setting changes, so the app list can rebuild its extras. */
+    var onSearchSettingsChanged: (() -> Unit)? = null
+
+    private val engineRows = mutableListOf<Pair<View, WP81Search.Engine>>()
+
+    private val customUrlRow = ActionRow("custom search address") { _ -> editCustomUrl() }
+
+    private val webFirstRow = SwitchRow("show web and ai above apps") { on ->
+        WP81Search.setWebFirst(context, on)
+        onSearchSettingsChanged?.invoke()
+    }
+
+    private val aiEnabledRow = SwitchRow("show ai apps in search") { on ->
+        WP81Search.setAiEnabled(context, on)
+        refreshAssistantRows()
+        onSearchSettingsChanged?.invoke()
+    }
+
+    private val assistantRows = WP81Search.Assistant.entries.associateWith { a ->
+        SwitchRow(a.label) { on ->
+            WP81Search.setAssistantShown(context, a, on)
+            onSearchSettingsChanged?.invoke()
+        }
+    }
+
+    private fun engineOption(engine: WP81Search.Engine): View {
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(24), dp(12), dp(8), dp(12))
+            isClickable = true
+            setOnClickListener {
+                WP81Search.setEngine(context, engine)
+                repaintEngineRows()
+                onSearchSettingsChanged?.invoke()
+                if (engine == WP81Search.Engine.CUSTOM &&
+                    WP81Search.customUrl(context).isBlank()
+                ) editCustomUrl()
+            }
+            TiltEffect.apply(this)
+        }
+        val marker = View(context)
+        row.addView(marker, LinearLayout.LayoutParams(dp(20), dp(20)))
+        row.addView(TextView(context).apply {
+            text = engine.label
+            textSize = 17f
+            typeface = ResourcesCompat.getFont(context, R.font.segoeui_regular)
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(14) })
+        row.tag = marker
+        engineRows.add(row to engine)
+        return row
+    }
+
+    private fun repaintEngineRows() {
+        val chosen = WP81Search.engine(context)
+        for ((row, engine) in engineRows) {
+            (row.tag as View).background = markerDrawable(round = true, on = engine == chosen)
+            ((row as LinearLayout).getChildAt(1) as TextView).setTextColor(palette.foreground)
+        }
+        val url = WP81Search.customUrl(context)
+        customUrlRow.setDetail(if (url.isBlank()) "not set - use %s where the words go" else url)
+        customUrlRow.view.visibility =
+            if (chosen == WP81Search.Engine.CUSTOM) VISIBLE else GONE
+    }
+
+    private fun refreshAssistantRows() {
+        val on = WP81Search.aiEnabled(context)
+        aiEnabledRow.set(on)
+        for ((a, row) in assistantRows) {
+            row.set(WP81Search.assistantShown(context, a))
+            row.setVisible(on)
+        }
+    }
+
+    /** Seeds every search row from what is stored. */
+    private fun refreshSearchRows() {
+        repaintEngineRows()
+        webFirstRow.set(WP81Search.webFirst(context))
+        refreshAssistantRows()
+    }
+
+    private fun editCustomUrl() {
+        val field = android.widget.EditText(context).apply {
+            setText(WP81Search.customUrl(context))
+            hint = "https://example.com/search?q=%s"
+            setSingleLine()
+            inputType = android.text.InputType.TYPE_TEXT_VARIATION_URI
+        }
+        android.app.AlertDialog.Builder(context)
+            .setTitle("custom search address")
+            .setMessage("Put %s where the search words go.")
+            .setView(field)
+            .setPositiveButton("save") { _, _ ->
+                WP81Search.setCustomUrl(context, field.text.toString())
+                WP81Search.setEngine(context, WP81Search.Engine.CUSTOM)
+                repaintEngineRows()
+                onSearchSettingsChanged?.invoke()
+            }
+            .setNegativeButton("cancel", null)
+            .show()
+    }
+
     /**
      * Which icon pack is dressing the apps, and the way to change it.
      *
@@ -442,6 +664,102 @@ class WP81SettingsView(
      * Its second line carries the answer, which is where this page puts every fact it has
      * read off the phone rather than out of its own preferences. See [setIconPack].
      */
+    // ---------------------------------------------------------------- icons
+
+    /** One app on the icons page: what its tile wears now, and what that is. */
+    class IconApp(
+        val packageName: String,
+        val label: String,
+        val icon: Drawable?,
+        val tinted: Boolean,
+        val detail: String,
+    )
+
+    var onStylizeIconsChanged: ((Boolean) -> Unit)? = null
+    var onIconAppTapped: ((packageName: String, label: String, anchorY: Float) -> Unit)? = null
+    /** The page was opened; the host answers with [setIconApps]. */
+    var onIconsPageOpened: (() -> Unit)? = null
+    /** Places a mark at the shell's optical size: (view, drawable, key, boxPx, glyphPx). */
+    var placeIcon: ((android.widget.ImageView, Drawable, String, Int, Int) -> Unit)? = null
+
+    private val stylizeRow =
+        SwitchRow("stylise colour logos") { on -> onStylizeIconsChanged?.invoke(on) }
+    private val iconAppsColumn = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    private val iconAppsLoading = TextView(context).apply {
+        text = "loading apps..."
+        textSize = 15f
+        setPadding(dp(24), dp(6), dp(24), dp(18))
+    }
+
+    fun setStylizeIcons(on: Boolean) = stylizeRow.set(on)
+
+    fun setIconApps(apps: List<IconApp>) {
+        iconAppsColumn.removeAllViews()
+        iconAppRows.clear()
+        for (app in apps) {
+            val row = iconAppRow(app)
+            iconAppRows += app.label.lowercase() to row
+            iconAppsColumn.addView(row, wide())
+        }
+        filterIconApps()
+    }
+
+    /** Rows of the icons page by app name, for the search above them. */
+    private val iconAppRows = mutableListOf<Pair<String, View>>()
+
+    private val iconAppsSearch = android.widget.EditText(context).apply {
+        hint = "search apps"
+        isSingleLine = true
+        textSize = 16f
+        typeface = ResourcesCompat.getFont(context, R.font.segoeui_regular)
+        addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(e: android.text.Editable?) = filterIconApps()
+        })
+    }
+
+    private fun filterIconApps() {
+        val q = iconAppsSearch.text?.toString()?.trim()?.lowercase().orEmpty()
+        for ((name, row) in iconAppRows) row.visibility = if (q.isEmpty() || name.contains(q)) VISIBLE else GONE
+    }
+
+    private fun iconAppRow(app: IconApp): View {
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(24), dp(6), dp(24), dp(12))
+            isClickable = true
+        }
+        val square = FrameLayout(context).apply { setBackgroundColor(palette.accent) }
+        val image = android.widget.ImageView(context).apply {
+            setImageDrawable(app.icon)
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            if (app.tinted) setColorFilter(android.graphics.Color.WHITE)
+        }
+        app.icon?.let { placeIcon?.invoke(image, it, "iconpage:${app.packageName}", dp(48), dp(28)) }
+        square.addView(image, FrameLayout.LayoutParams(dp(48), dp(48)))
+        row.addView(square, LinearLayout.LayoutParams(dp(48), dp(48)))
+        val texts = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        texts.addView(TextView(context).apply {
+            text = app.label.lowercase()
+            textSize = 17f
+            typeface = ResourcesCompat.getFont(context, R.font.segoeui_regular)
+            setTextColor(palette.foreground)
+        })
+        texts.addView(TextView(context).apply {
+            text = app.detail
+            textSize = 13f
+            typeface = ResourcesCompat.getFont(context, R.font.segoeui_regular)
+            setTextColor(palette.foregroundSubtle)
+        })
+        row.addView(texts, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+            .apply { marginStart = dp(14) })
+        row.setOnClickListener { onIconAppTapped?.invoke(app.packageName, app.label, anchorYOf(row)) }
+        TiltEffect.apply(row)
+        return row
+    }
+
     private val iconPackRow = ActionRow("icon pack") { onIconPack?.invoke(anchorYOf(it)) }
 
     /**
@@ -556,15 +874,45 @@ class WP81SettingsView(
         // Whether there is a strip at all first, then what it looks like: the colour
         // switch belongs to the keys, so it reads as theirs when it sits under the switch
         // that decides whether they are there - and it is that switch that takes it away.
-        theme.addView(sectionLabel("screen"), wide())
+        // The keys: one switch for whether they are there at all, then everything about
+        // them, which goes away with them.
+        theme.addView(sectionLabel("navigation bar"), wide())
         theme.addView(hideNavBarRow.view, wide())
-        theme.addView(accentNavBarRow.view, wide())
-        theme.addView(fullscreenRow.view, wide())
+        fun extra(v: View) { navBarExtras += v; theme.addView(v, wide()) }
+        extra(everywhereNavBarRow.view)
+        extra(autoHideNavBarRow.view)
+        extra(accentNavBarRow.view)
+        extra(sectionLabel("size"))
+        // Two to a row, like Dark / Light: four across had no room for their names.
+        val sizes = WP81NavBar.Size.entries
+        for (rowStart in sizes.indices step 2) {
+            val line = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+            for (i in rowStart until minOf(rowStart + 2, sizes.size)) {
+                val size = sizes[i]
+                line.addView(navOption(size.label, true, { selectedNavSize == size }) {
+                    selectedNavSize = size
+                }, share())
+            }
+            extra(line)
+        }
+        extra(sectionLabel("style"))
+        val navStyleRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+        navStyleRow.addView(navOption("thin", true, { selectedNavThin }) { selectedNavThin = true }, share())
+        navStyleRow.addView(navOption("classic", true, { !selectedNavThin }) { selectedNavThin = false }, share())
+        extra(navStyleRow)
+        theme.addView(sectionLabel("android bars"), wide())
+        theme.addView(hideSystemStatusRow.view, wide())
+        theme.addView(hideSystemNavRow.view, wide())
         // What the wall's own pull-down opens. Filed with the other three because it is a
         // question of the same kind - which chrome the user gets, this shell's or the
         // phone's - rather than a question about notifications, which are the same
         // notifications either way.
         theme.addView(actionCenterRow.view, wide())
+        theme.addView(toggleLabelsRow.view, wide())
+        // Whether the launcher turns with the phone, separately for each screen.
+        theme.addView(sectionLabel("rotation"), wide())
+        theme.addView(rotateFoldedRow.view, wide())
+        theme.addView(rotateUnfoldedRow.view, wide())
 
         // -------------------------------------------------------------- tiles
         val tiles = categoryColumn(Category.TILES)
@@ -597,11 +945,60 @@ class WP81SettingsView(
         tiles.addView(iconPackRow.view, wide())
         tiles.addView(iconPackTilesRow.view, wide())
 
+        // -------------------------------------------------------------- icons
+        val icons = categoryColumn(Category.ICONS)
+        icons.addView(stylizeRow.view, wide())
+        icons.addView(sectionLabel("apps"), wide())
+        icons.addView(iconAppsSearch, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            .apply { setMargins(dp(24), 0, dp(24), dp(8)) })
+        iconAppsColumn.addView(iconAppsLoading, wide())
+        icons.addView(iconAppsColumn, wide())
+
         // -------------------------------------------------------------- wallpaper
         val wallpaper = categoryColumn(Category.WALLPAPER)
         wallpaper.addView(sectionLabel("start background"), wide())
+        // How the picture is shown: through the tiles, or fixed behind them.
+        val modeLabel = sectionLabel("show the picture")
+        wallpaper.addView(modeLabel, wide())
+        backgroundModeRows += modeLabel
+        for ((id, title) in listOf(
+            "tiles" to "through the tiles (windows phone 8.1)",
+            "behind" to "behind the tiles, fixed (windows 10 mobile)",
+        )) {
+            val opt = navOption(title, true, { backgroundMode == id }) {
+                backgroundMode = id
+                onBackgroundModeChanged?.invoke(id)
+            }
+            backgroundModeRows += opt
+            wallpaper.addView(opt, wide())
+        }
+        // Says what the strip is, since it reads as a row of pictures and nothing more.
+        wallpaper.addView(TextView(context).apply {
+            text = "a picture shows through the tiles. swipe the strip for more; \"browse\" " +
+                "adds one of your own; hold a picture for its options."
+            textSize = 13f
+            typeface = ResourcesCompat.getFont(context, R.font.segoeui_regular)
+            setTextColor(palette.foregroundSubtle)
+            setPadding(dp(24), 0, dp(24), dp(12))
+        }, wide())
         wallpaperStrip.orientation = LinearLayout.HORIZONTAL
-        val scroller = HorizontalScrollView(context).apply {
+        // Keeps its own sideways drags: inside the settings pivot a swipe across the
+        // pictures would otherwise turn the page instead of scrolling them.
+        val scroller = object : HorizontalScrollView(context) {
+            override fun onInterceptTouchEvent(ev: android.view.MotionEvent): Boolean {
+                if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                }
+                return super.onInterceptTouchEvent(ev)
+            }
+            override fun onTouchEvent(ev: android.view.MotionEvent): Boolean {
+                if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                }
+                return super.onTouchEvent(ev)
+            }
+        }.apply {
             isHorizontalScrollBarEnabled = false
             addView(wallpaperStrip)
             setPadding(dp(22), 0, dp(22), dp(28))
@@ -655,6 +1052,18 @@ class WP81SettingsView(
         appList.addView(sectionLabel("search"), wide())
         appList.addView(appListSearchRow.view, wide())
 
+        // -------------------------------------------------------------- search
+        val search = categoryColumn(Category.SEARCH)
+        search.addView(sectionLabel("search engine"), wide())
+        for (engine in WP81Search.Engine.entries) search.addView(engineOption(engine), wide())
+        search.addView(customUrlRow.view, wide())
+        search.addView(sectionLabel("results"), wide())
+        search.addView(webFirstRow.view, wide())
+        search.addView(sectionLabel("ai apps"), wide())
+        search.addView(aiEnabledRow.view, wide())
+        for (row in assistantRows.values) search.addView(row.view, wide())
+        refreshSearchRows()
+
         // -------------------------------------------------------------- backup
         // Making a copy and putting one back, under two headings rather than four rows in
         // a row: the difference between them is the whole of what this page is about, and
@@ -680,11 +1089,13 @@ class WP81SettingsView(
         // own, and this is the way to it.
         rootColumn.addView(categoryRow(Category.THEME).view, wide())
         rootColumn.addView(categoryRow(Category.TILES).view, wide())
+        rootColumn.addView(categoryRow(Category.ICONS).view, wide())
         rootColumn.addView(categoryRow(Category.WALLPAPER).view, wide())
         rootColumn.addView(categoryRow(Category.BROWSER).view, wide())
         rootColumn.addView(categoryRow(Category.FILES).view, wide())
         rootColumn.addView(keyboardRow.view, wide())
         rootColumn.addView(categoryRow(Category.APP_LIST).view, wide())
+        rootColumn.addView(categoryRow(Category.SEARCH).view, wide())
         // Under the settings rather than among them: it is what to do about all of them
         // at once, and it is the row somebody looks for when they have a new phone.
         rootColumn.addView(categoryRow(Category.BACKUP).view, wide())
@@ -705,7 +1116,6 @@ class WP81SettingsView(
         rootScroll.overScrollMode = OVER_SCROLL_NEVER
         rootScroll.addView(
             rootColumn, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        addView(rootScroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
         // -------------------------------------------------------------- the category page
         pageColumn.orientation = LinearLayout.VERTICAL
@@ -724,7 +1134,7 @@ class WP81SettingsView(
         pageScroll.isClickable = true
         pageScroll.addView(
             pageColumn, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
-        addView(pageScroll, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        buildPivot()
 
         // Everything that is not a section heading is stood in from the edge, so the
         // headings are the only things on the page's own margin and each one visibly has a
@@ -762,7 +1172,181 @@ class WP81SettingsView(
      * away and the list is already behind it - with the scroll position the user left it
      * at, which is the thing a rebuilt list always loses.
      */
+    // ------------------------------------------------------------ the pivot
+
+    /**
+     * Settings as a Windows Phone pivot: "SETTINGS" small at the top, the categories as big
+     * headers that swipe left and right, and the chosen one's settings top to bottom below.
+     */
+
+    private fun detach(v: View) { (v.parent as? android.view.ViewGroup)?.removeView(v) }
+
+    private fun pivotPage(content: View): View = ScrollView(context).apply {
+        isFillViewport = true
+        overScrollMode = OVER_SCROLL_NEVER
+        isVerticalScrollBarEnabled = false
+        detach(content)
+        addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        setPadding(0, 0, 0, dp(BOTTOM_GAP_DP))
+        clipToPadding = false
+    }
+
+    private fun buildPivot() {
+        pivot.setTitle("settings")
+        pivot.pivotStyle = true
+        val order = listOf(
+            Category.THEME, Category.TILES, Category.ICONS, Category.WALLPAPER, null,
+            Category.SEARCH, Category.APP_LIST, Category.BROWSER, Category.FILES, Category.BACKUP,
+        )
+        for (c in order) {
+            if (c == null) {
+                // The keyboard's settings are a pivot of their own; this page leads to it.
+                val col = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+                detach(keyboardRow.view)
+                col.addView(keyboardRow.view, wide())
+                pivot.addPage("keyboard", pivotPage(col))
+            } else {
+                pivot.addPage(c.title, pivotPage(categoryColumn(c)))
+            }
+            pivotPages += c
+        }
+        // The phone's own settings and about, on a last page of their own.
+        val more = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        detach(phoneSettingsRow.view)
+        detach(aboutRow.view)
+        more.addView(phoneSettingsRow.view, wide())
+        more.addView(aboutRow.view, wide())
+        pivot.addPage("about", pivotPage(more))
+        pivotPages += null
+        pivot.onPageSettled = { index -> pivotPages.getOrNull(index)?.let { onCategoryShown(it) } }
+        addView(pivot, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+    }
+
+    /** Opens straight on a page by its name ("wallpaper", "tiles"...), animated. */
+    fun showPage(title: String) {
+        val i = Category.values().firstOrNull { it.title == title }?.let { pivotPages.indexOf(it) } ?: -1
+        if (i >= 0) {
+            pivot.goTo(i, false)
+            pivotPages[i]?.let { onCategoryShown(it) }
+        }
+    }
+
+    /** What a category needs doing when its page comes into view. */
+    private fun onCategoryShown(category: Category) {
+        shownCategory = category
+        if (category == Category.SEARCH) refreshSearchRows()
+        if (category == Category.ICONS) {
+            iconAppsColumn.removeAllViews()
+            iconAppsColumn.addView(iconAppsLoading, wide())
+            onIconsPageOpened?.invoke()
+        }
+    }
+
+    // ------------------------------------------------------------ two panes when unfolded
+
+    /** List on the left, the chosen category on the right, on a wide screen. */
+    private var twoPane = false
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        // The pivot is the layout on both screens; the side-by-side panes are retired.
+    }
+
+    private fun applyPaneMode(wide: Boolean, width: Int) {
+        twoPane = wide
+        pageHeader.setBackVisible(!wide)
+        if (wide) {
+            val left = width * 45 / 100
+            rootScroll.layoutParams = LayoutParams(left, LayoutParams.MATCH_PARENT, Gravity.START)
+            pageScroll.layoutParams = LayoutParams(width - left, LayoutParams.MATCH_PARENT, Gravity.END)
+            pageScroll.visibility = VISIBLE
+            pageScroll.alpha = 1f
+            pageScroll.translationX = 0f
+            showCategory(shownCategory ?: Category.THEME)
+        } else {
+            rootScroll.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+            pageScroll.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
+            markActive(null)
+            if (shownCategory == null) pageScroll.visibility = GONE
+        }
+    }
+
+    /** The active name stands a little left of the rest, and a little larger. */
+    private fun markActive(category: Category?) {
+        for ((c, row) in categoryRows) {
+            val active = twoPane && c == category
+            row.view.pivotX = 0f
+            row.view.pivotY = row.view.height / 2f
+            row.view.animate()
+                .translationX(if (active) -dp(ACTIVE_SHIFT_DP).toFloat() else 0f)
+                .scaleX(if (active) ACTIVE_SCALE else 1f)
+                .scaleY(if (active) ACTIVE_SCALE else 1f)
+                .setDuration(PANE_MS).setInterpolator(android.view.animation.DecelerateInterpolator(1.6f))
+                .start()
+        }
+    }
+
+    /** The rows of the page come in from the right edge one after another. */
+    private fun slideRowsIn(column: LinearLayout) {
+        val travel = pageScroll.width.toFloat().coerceAtLeast(dp(300).toFloat())
+        for (i in 0 until column.childCount) {
+            val v = column.getChildAt(i)
+            v.animate().cancel()
+            v.translationX = travel
+            v.alpha = 0f
+            v.animate().translationX(0f).alpha(1f)
+                .setStartDelay(i * ROW_STAGGER_MS).setDuration(PANE_MS)
+                .setInterpolator(android.view.animation.DecelerateInterpolator(1.8f)).start()
+        }
+    }
+
+    /** And leave the same way they came, before [then] puts the next page in. */
+    private fun slideRowsOut(column: LinearLayout, then: () -> Unit) {
+        val travel = pageScroll.width.toFloat().coerceAtLeast(dp(300).toFloat())
+        val n = column.childCount
+        for (i in 0 until n) {
+            column.getChildAt(i).animate().translationX(travel).alpha(0f)
+                .setStartDelay(i * ROW_STAGGER_OUT_MS).setDuration(PANE_OUT_MS)
+                .setInterpolator(android.view.animation.AccelerateInterpolator(1.4f)).start()
+        }
+        postDelayed(then, n * ROW_STAGGER_OUT_MS + PANE_OUT_MS)
+    }
+
+    private fun resetRows(column: LinearLayout) {
+        for (i in 0 until column.childCount) column.getChildAt(i).apply {
+            animate().cancel(); translationX = 0f; alpha = 1f
+        }
+    }
+
+    private var paneSwitching = false
+
     private fun showCategory(category: Category) {
+        if (twoPane) {
+            val previous = shownCategory
+            if (previous == category && pageBody.childCount > 0) return
+            if (paneSwitching) return
+            markActive(category)
+            val oldColumn = previous?.let { categoryColumns[it] }
+            if (oldColumn != null && oldColumn.parent != null) {
+                paneSwitching = true
+                slideRowsOut(oldColumn) {
+                    paneSwitching = false
+                    enterCategory(category)
+                    slideRowsIn(categoryColumn(category))
+                }
+            } else {
+                enterCategory(category)
+                slideRowsIn(categoryColumn(category))
+            }
+            return
+        }
+        enterCategory(category)
+        resetRows(categoryColumn(category))
+        pageTransition.playIn()
+    }
+
+    /** Puts [category]'s settings on the page. */
+    private fun enterCategory(category: Category) {
         shownCategory = category
         pageHeader.setTitle(category.title)
         pageBody.removeAllViews()
@@ -770,7 +1354,12 @@ class WP81SettingsView(
         pageScroll.scrollTo(0, 0)
         // Whatever was left open last time is folded away before it is shown again.
         if (category == Category.TILES) setAccentExpanded(false)
-        pageTransition.playIn()
+        if (category == Category.SEARCH) refreshSearchRows()
+        if (category == Category.ICONS) {
+            iconAppsColumn.removeAllViews()
+            iconAppsColumn.addView(iconAppsLoading, wide())
+            onIconsPageOpened?.invoke()
+        }
     }
 
     /** The way back to the list: the page turns away, and the list is under it. */
@@ -790,6 +1379,9 @@ class WP81SettingsView(
      * altogether - which is the host's to do. See WP81Shell.handleBack.
      */
     fun handleBack(): Boolean {
+        // A pivot has no page to back out of: back leaves settings.
+        return false
+        @Suppress("UNREACHABLE_CODE")
         if (shownCategory == null) return false
         closeCategory()
         return true
@@ -1019,6 +1611,9 @@ class WP81SettingsView(
      */
     fun onOpened() {
         setAccentExpanded(false)
+        // Back to the first page, scrolled to the top, every time settings is opened.
+        pivot.goTo(0, false)
+        onCategoryShown(Category.THEME)
         shownCategory = null
         pageScroll.animate().cancel()
         pageScroll.visibility = GONE
@@ -1230,10 +1825,11 @@ class WP81SettingsView(
      * with the keys already hidden opens without it rather than showing it until the
      * switch above it is touched.
      */
-    fun setScreenControls(hideNavBar: Boolean, fullscreen: Boolean) {
-        hideNavBarRow.set(hideNavBar)
-        fullscreenRow.set(fullscreen)
-        accentNavBarRow.setVisible(!hideNavBar)
+    fun setScreenControls(hideNavBar: Boolean, hideSystemStatus: Boolean, hideSystemNav: Boolean) {
+        hideNavBarRow.set(!hideNavBar)
+        hideSystemStatusRow.set(!hideSystemStatus)
+        hideSystemNavRow.set(!hideSystemNav)
+        showNavBarExtras(!hideNavBar)
     }
 
     /** Seeds the switch for what the pull-down opens. */
@@ -1257,8 +1853,8 @@ class WP81SettingsView(
      */
     fun setKeyboardEnabled(on: Boolean) {
         keyboardRow.setDetail(
-            if (on) "languages, suggestions, dictation"
-            else "not switched on in android's keyboard list yet"
+            if (on) "theme, languages, typing, vibration & sound, size per screen, clipboard, gifs, dictation"
+            else "not switched on yet - theme, languages, vibration & sound, size, clipboard, dictation"
         )
     }
 
@@ -1342,6 +1938,9 @@ class WP81SettingsView(
         driftRow.setVisible(hasBackground)
         driftRow.set(drift)
         hideColorsRow.set(hideTileColors)
+        // Retired: a picture through the tiles now shows through all of them.
+        hideColorsRow.setVisible(false)
+        for (r in backgroundModeRows) r.visibility = if (hasBackground) VISIBLE else GONE
         // One of the background's own, unlike the switch above it: with no photograph
         // behind the wall there is nothing showing through a tile to be darkened.
         dimAllRow.setVisible(hasBackground)
@@ -1550,6 +2149,7 @@ class WP81SettingsView(
         setBackgroundColor(p.background)
         header.setTextColor(p.foreground)
         pageHeader.applyPalette(p)
+        pivot.applyPalette(p)
         // The category page lies over the list, so it paints its own ground rather than
         // letting the rows underneath show between its own.
         pageScroll.setBackgroundColor(p.background)
@@ -1575,12 +2175,27 @@ class WP81SettingsView(
         openLinksRow.repaint()
         accentNavBarRow.repaint()
         hideNavBarRow.repaint()
-        fullscreenRow.repaint()
+        autoHideNavBarRow.repaint()
+        everywhereNavBarRow.repaint()
+        toggleLabelsRow.repaint()
+        rotateFoldedRow.repaint()
+        rotateUnfoldedRow.repaint()
+        hideSystemStatusRow.repaint()
+        hideSystemNavRow.repaint()
         actionCenterRow.repaint()
+        customUrlRow.repaint()
+        webFirstRow.repaint()
+        aiEnabledRow.repaint()
+        for (row in assistantRows.values) row.repaint()
+        if (engineRows.isNotEmpty()) repaintEngineRows()
+        repaintNavOptions()
         defaultBrowserRow.repaint()
         keyboardRow.repaint()
         aboutRow.repaint()
         iconPackRow.repaint()
+        stylizeRow.repaint()
+        p.applyToField(iconAppsSearch)
+        iconAppsLoading.setTextColor(p.foregroundSubtle)
         iconPackTilesRow.repaint()
         // The backup page's five. They were missed when it was built: the accent can be
         // changed with settings open, and rows that are not swept keep the old one until
@@ -1640,16 +2255,27 @@ class WP81SettingsView(
      * rows, so it is a row on the list that opens it directly - see [keyboardRow].
      */
     private enum class Category(val title: String, val detail: String) {
-        THEME("theme", "dark or light, status bar, navigation bar"),
-        TILES("tiles", "accent color, columns, notifications, icons"),
+        THEME("theme", "dark or light, navigation bar & its size, android bars, action center, toggle labels"),
+        TILES("tiles", "accent color, columns, notifications, icon pack"),
+        ICONS("icons", "stylised logos, replace an app's icon"),
         WALLPAPER("wallpaper", "picture, blur, dim, drift, tile colors"),
         BROWSER("internet explorer", "where links open"),
         FILES("files & photos", "what the photos tile shows"),
-        APP_LIST("app list", "opening into search"),
+        APP_LIST("app list", "open straight into search"),
+        SEARCH("search", "search engine, ai apps, results order"),
         BACKUP("backup", "keep a copy of your settings, and put one back")
     }
 
     companion object {
+        /** Narrowest width, in dp, at which settings show list and page side by side. */
+        private const val TWO_PANE_MIN_DP = 600
+        private const val ACTIVE_SHIFT_DP = 14
+        private const val ACTIVE_SCALE = 1.08f
+        private const val PANE_MS = 280L
+        private const val PANE_OUT_MS = 170L
+        private const val ROW_STAGGER_MS = 35L
+        private const val ROW_STAGGER_OUT_MS = 18L
+
         private const val TAG_SECTION = "wp81_section"
 
         /** A setting's name, on a category page. */

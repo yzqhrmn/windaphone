@@ -121,7 +121,7 @@ internal class KeyboardHost(
             // whose text is subtly the wrong size for the keyboard under it.
             val unit = KeyboardView.verticalUnit(
                 resources,
-                width,
+                keyboard.keyAreaWidth(width),
                 KeyboardView.REFERENCE_COLUMNS,
                 keyboard.keyHeightScale,
                 keyboard.numberRow

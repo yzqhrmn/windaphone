@@ -118,6 +118,9 @@ class KeyView(
          *   cannot tell from a wall and does not need to.
          */
         fun onCursorLines(view: View, lines: Int): Int
+
+        /** A quick flick along the space bar: switch language, +1 right, -1 left. */
+        fun onSpaceFlick(view: KeyView, direction: Int) {}
     }
 
     var listener: Listener? = null
@@ -265,7 +268,7 @@ class KeyView(
 
     private val bounds = Rect()
 
-    private val labelFont = ResourcesCompat.getFont(context, R.font.segoeui_semilight)
+    private val labelFont = ResourcesCompat.getFont(context, R.font.segoeui_semibold)
     private val hintFont = ResourcesCompat.getFont(context, R.font.segoeui_regular)
 
     /**
@@ -398,6 +401,9 @@ class KeyView(
 
     private var sliding = false
 
+    /** When the finger went down, to tell a flick from a deliberate drag. */
+    private var downAt = 0L
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -408,6 +414,7 @@ class KeyView(
                 slideFromY = event.rawY
                 slideSteps = 0
                 sliding = false
+                downAt = event.eventTime
                 // The gesture is this key's for as long as the finger is down, wherever it
                 // goes. A slide along the space bar leaves the key almost immediately and
                 // must keep running; so must a hold that reaches up into the row of
@@ -446,6 +453,25 @@ class KeyView(
                 val inside = within(event)
                 cancelHold()
                 light(false)
+                // A quick flick along the space bar is a language switch, not a caret move:
+                // short, fast and far. Whatever the caret moved on the way is put back.
+                if (key.action == Action.SPACE && !longPressFired) {
+                    val travel = event.rawX - slideFrom
+                    val density = resources.displayMetrics.density
+                    // With the joystick moving the caret, the space bar has no drag of its own,
+                    // so any sideways swipe switches language, however slow.
+                    val quick = !caretSlide || event.eventTime - downAt < FLICK_MAX_MS
+                    if (quick && kotlin.math.abs(travel) > FLICK_MIN_DP * density &&
+                        kotlin.math.abs(travel) > kotlin.math.abs(event.rawY - slideFromY)
+                    ) {
+                        if (slideSteps != 0) listener?.onCursorSlide(this, -slideSteps)
+                        slideSteps = 0
+                        sliding = false
+                        KeyboardHaptics.tap(this)
+                        listener?.onSpaceFlick(this, if (travel > 0) 1 else -1)
+                        return true
+                    }
+                }
                 // A gesture, not a key. Typing a space at the end of it would undo the very
                 // placing the gesture was for.
                 if (sliding) {
@@ -728,8 +754,21 @@ class KeyView(
             val metrics = ink.fontMetrics
             return faceCentreY - (metrics.ascent + metrics.descent) / 2f
         }
+        // A letter sits on the same line as every other letter, the way it does in a word:
+        // centred by a plain "x" (or "H" for capitals) rather than by its own ink, which
+        // would lift a letter with a descender or drop one with dots or a breve above it.
+        if (label.length == 1 && label[0].isLetter()) {
+            val ref = if (label[0].isUpperCase()) "H" else "x"
+            ink.getTextBounds(ref, 0, 1, letterRef)
+            // Every letter takes the same drop, whether or not its key has a corner mark,
+            // so a row reads as one line of type.
+            return faceCentreY - (letterRef.top + letterRef.bottom) / 2f +
+                LABEL_DROP_DP * resources.displayMetrics.density
+        }
         return faceCentreY - (bounds.top + bounds.bottom) / 2f + labelDrop()
     }
+
+    private val letterRef = android.graphics.Rect()
 
     /**
      * How far below the middle a key's character sits.
@@ -1058,6 +1097,12 @@ class KeyView(
          * for, because the caret only starts moving after [SLIDE_STEP_DP] more.
          */
         const val SLIDE_SLOP_DP = 22f
+
+        /** A flick: at least this far along the space bar... */
+        const val FLICK_MIN_DP = 40f
+
+        /** ...in less time than this. A slower drag is a caret move. */
+        const val FLICK_MAX_MS = 400L
 
         /** And how far per character after that. About a fingertip's width of travel. */
         const val SLIDE_STEP_DP = 12f

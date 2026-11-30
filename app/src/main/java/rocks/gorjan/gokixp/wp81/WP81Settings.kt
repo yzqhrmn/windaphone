@@ -195,6 +195,22 @@ class WP81Settings(private val context: Context) {
         prefs.edit { putBoolean(KEY_WP81_ICON_PACK_TILES, enabled) }
     }
 
+    /** Whether colour app logos are redrawn as one-colour marks that follow the theme. */
+    fun getWP81StylizeIcons(): Boolean = prefs.getBoolean("wp81_stylize_icons", true)
+
+    fun setWP81StylizeIcons(enabled: Boolean) {
+        prefs.edit { putBoolean("wp81_stylize_icons", enabled) }
+    }
+
+    /** Packages the user asked to keep their colour logo for, whatever the switch says. */
+    fun getWP81StylizeExcluded(): Set<String> =
+        prefs.getString("wp81_stylize_excluded", null)
+            ?.split(",")?.filter { it.isNotBlank() }?.toSet() ?: emptySet()
+
+    fun setWP81StylizeExcluded(packages: Set<String>) {
+        prefs.edit { putString("wp81_stylize_excluded", packages.joinToString(",")) }
+    }
+
     // ========== Windows Phone 8.1 accent + background ==========
 
     /** The accent colour driving tiles, headers and controls in the WP8.1 shell. */
@@ -250,7 +266,17 @@ class WP81Settings(private val context: Context) {
      * unset them - so turning it back off restores the wall exactly as it was.
      */
     fun getWP81HideTileColors(): Boolean =
-        prefs.getBoolean(KEY_WP81_HIDE_TILE_COLORS, false)
+        // A picture shown through the tiles shows through every one of them, painted or
+        // not; behind the tiles, painted tiles keep their colours.
+        getWP81StartBackground() != null && getWP81StartBackgroundMode() == "tiles"
+
+    /** "tiles": the picture shows through the tiles (WP8.1). "behind": fixed behind them. */
+    fun getWP81StartBackgroundMode(): String =
+        prefs.getString("wp81_start_background_mode", "tiles") ?: "tiles"
+
+    fun setWP81StartBackgroundMode(mode: String) {
+        prefs.edit { putString("wp81_start_background_mode", mode) }
+    }
 
     fun setWP81HideTileColors(hidden: Boolean) {
         prefs.edit { putBoolean(KEY_WP81_HIDE_TILE_COLORS, hidden) }
@@ -316,6 +342,28 @@ class WP81Settings(private val context: Context) {
      * still reach the app list and its search. Cortana is the one thing that was only on
      * the strip, and she has a tile. See `WP81Shell.setNavBarShown`.
      */
+    /** Whether the launcher turns with the phone on the folded (false) or unfolded (true) screen. */
+    fun getWP81Rotate(unfolded: Boolean): Boolean =
+        prefs.getBoolean(if (unfolded) "wp81_rotate_unfolded" else "wp81_rotate_folded", true)
+
+    fun setWP81Rotate(unfolded: Boolean, on: Boolean) {
+        prefs.edit { putBoolean(if (unfolded) "wp81_rotate_unfolded" else "wp81_rotate_folded", on) }
+    }
+
+    /** Whether the Windows keys are drawn over other apps too (needs the accessibility service). */
+    fun getWP81NavBarEverywhere(): Boolean = prefs.getBoolean("wp81_nav_bar_everywhere", true)
+
+    fun setWP81NavBarEverywhere(on: Boolean) {
+        prefs.edit { putBoolean("wp81_nav_bar_everywhere", on) }
+    }
+
+    /** Whether the keys slide away while scrolling down and come back on a scroll up. */
+    fun getWP81NavBarAutoHide(): Boolean = prefs.getBoolean("wp81_nav_bar_auto_hide", true)
+
+    fun setWP81NavBarAutoHide(on: Boolean) {
+        prefs.edit { putBoolean("wp81_nav_bar_auto_hide", on) }
+    }
+
     fun getWP81HideNavBar(): Boolean =
         prefs.getBoolean(KEY_WP81_HIDE_NAV_BAR, false)
 
@@ -342,6 +390,37 @@ class WP81Settings(private val context: Context) {
 
     fun setWP81Fullscreen(enabled: Boolean) {
         prefs.edit { putBoolean(KEY_WP81_FULLSCREEN, enabled) }
+    }
+
+    /** Size of the shell's three bottom keys: small, medium or large. */
+    fun getWP81NavBarSize(): WP81NavBar.Size =
+        WP81NavBar.Size.of(prefs.getString(KEY_WP81_NAV_SIZE, null))
+
+    fun setWP81NavBarSize(size: WP81NavBar.Size) {
+        prefs.edit { putString(KEY_WP81_NAV_SIZE, size.id) }
+    }
+
+    /** Thin modern key icons instead of the classic filled ones. */
+    fun getWP81NavBarThin(): Boolean = prefs.getBoolean(KEY_WP81_NAV_THIN, true)
+
+    fun setWP81NavBarThin(thin: Boolean) {
+        prefs.edit { putBoolean(KEY_WP81_NAV_THIN, thin) }
+    }
+
+    /** Hide Android's status bar. Defaults to the old combined "full screen" switch. */
+    fun getWP81HideSystemStatusBar(): Boolean =
+        prefs.getBoolean(KEY_WP81_HIDE_SYS_STATUS, getWP81Fullscreen())
+
+    fun setWP81HideSystemStatusBar(hidden: Boolean) {
+        prefs.edit { putBoolean(KEY_WP81_HIDE_SYS_STATUS, hidden) }
+    }
+
+    /** Hide Android's gesture/navigation bar. Defaults to the old "full screen" switch. */
+    fun getWP81HideSystemNavBar(): Boolean =
+        prefs.getBoolean(KEY_WP81_HIDE_SYS_NAV, getWP81Fullscreen())
+
+    fun setWP81HideSystemNavBar(hidden: Boolean) {
+        prefs.edit { putBoolean(KEY_WP81_HIDE_SYS_NAV, hidden) }
     }
 
     /**
@@ -725,6 +804,22 @@ class WP81Settings(private val context: Context) {
         keyboardPrefs.edit { putBoolean(KEY_WP81_KB_OFFLINE_VOICE, offline) }
     }
 
+    /** Key click loudness, 0..100, held steady whatever the media volume is. */
+    fun getWP81KeyboardSoundVolume(): Int =
+        keyboardPrefs.getSafeInt("wp81_kb_sound_volume", 40).coerceIn(0, 100)
+
+    fun setWP81KeyboardSoundVolume(percent: Int) {
+        keyboardPrefs.edit { putInt("wp81_kb_sound_volume", percent) }
+    }
+
+    /** Which Whisper model dictates English, Azerbaijani and Russian: off, base, small, turbo. */
+    fun getWP81KeyboardWhisperModel(): String =
+        keyboardPrefs.getString("wp81_kb_whisper_model", "turbo") ?: "turbo"
+
+    fun setWP81KeyboardWhisperModel(id: String) {
+        keyboardPrefs.edit { putString("wp81_kb_whisper_model", id) }
+    }
+
     /**
      * How long a key must be held before it offers what is behind it, in milliseconds.
      *
@@ -776,6 +871,50 @@ class WP81Settings(private val context: Context) {
      * the keys stay a fraction of the width and in the phone's proportions, and this says how
      * much of one. See `KeyboardView.keyHeightScale`.
      */
+    // ---- keyboard shape per screen (folded / unfolded) --------------------------------
+
+    /** "full", "compact" or "split" for the folded (false) or unfolded (true) screen. */
+    fun getWP81KbShape(unfolded: Boolean): String =
+        keyboardPrefs.getString(kbKey(unfolded, "shape"), if (unfolded) "split" else "full") ?: "full"
+
+    fun setWP81KbShape(unfolded: Boolean, shape: String) =
+        keyboardPrefs.edit { putString(kbKey(unfolded, "shape"), shape) }
+
+    /** Compact keyboard width, percent of the screen. */
+    fun getWP81KbCompactWidth(unfolded: Boolean): Int =
+        keyboardPrefs.getSafeInt(kbKey(unfolded, "compact_width"), if (unfolded) 60 else 80).coerceIn(40, 95)
+
+    fun setWP81KbCompactWidth(unfolded: Boolean, percent: Int) =
+        keyboardPrefs.edit { putInt(kbKey(unfolded, "compact_width"), percent) }
+
+    /** Split keyboard's empty middle, percent of the screen. */
+    fun getWP81KbSplitGap(unfolded: Boolean): Int =
+        keyboardPrefs.getSafeInt(kbKey(unfolded, "split_gap"), if (unfolded) 30 else 15).coerceIn(5, 50)
+
+    fun setWP81KbSplitGap(unfolded: Boolean, percent: Int) =
+        keyboardPrefs.edit { putInt(kbKey(unfolded, "split_gap"), percent) }
+
+    /** Where a compact keyboard sits: -1 left, 0 centre, 1 right. */
+    fun getWP81KbCompactAlign(unfolded: Boolean): Int =
+        keyboardPrefs.getSafeInt(kbKey(unfolded, "compact_align"), 0).coerceIn(-1, 1)
+
+    fun setWP81KbCompactAlign(unfolded: Boolean, align: Int) =
+        keyboardPrefs.edit { putInt(kbKey(unfolded, "compact_align"), align) }
+
+    /** Key height on the unfolded screen; the folded screen keeps the original setting. */
+    fun getWP81KbKeyHeightFor(unfolded: Boolean): Int =
+        if (!unfolded) getWP81KeyboardKeyHeight()
+        else keyboardPrefs.getSafeInt(kbKey(true, "key_height"), WP81_KB_KEY_HEIGHT_DEFAULT)
+            .coerceIn(WP81_KB_KEY_HEIGHT_MIN, WP81_KB_KEY_HEIGHT_MAX)
+
+    fun setWP81KbKeyHeightFor(unfolded: Boolean, percent: Int) {
+        if (!unfolded) setWP81KeyboardKeyHeight(percent)
+        else keyboardPrefs.edit { putInt(kbKey(true, "key_height"), percent) }
+    }
+
+    private fun kbKey(unfolded: Boolean, name: String) =
+        "wp81_kb_${if (unfolded) "unfolded" else "folded"}_$name"
+
     fun getWP81KeyboardKeyHeight(): Int =
         keyboardPrefs.getSafeInt(KEY_WP81_KB_KEY_HEIGHT, WP81_KB_KEY_HEIGHT_DEFAULT)
             .coerceIn(WP81_KB_KEY_HEIGHT_MIN, WP81_KB_KEY_HEIGHT_MAX)
@@ -1056,6 +1195,10 @@ class WP81Settings(private val context: Context) {
         const val KEY_WP81_ACCENT_NAV_BAR = "wp81_accent_nav_bar"
         const val KEY_WP81_HIDE_NAV_BAR = "wp81_hide_nav_bar"
         const val KEY_WP81_FULLSCREEN = "wp81_fullscreen"
+        const val KEY_WP81_HIDE_SYS_STATUS = "wp81_hide_system_status_bar"
+        const val KEY_WP81_NAV_SIZE = "wp81_nav_bar_size"
+        const val KEY_WP81_NAV_THIN = "wp81_nav_bar_thin"
+        const val KEY_WP81_HIDE_SYS_NAV = "wp81_hide_system_nav_bar"
         const val KEY_WP81_ACTION_CENTER = "wp81_action_center"
         const val KEY_WP81_TILE_COUNTS = "wp81_tile_counts"
         const val KEY_WP81_COLUMNS = "wp81_columns"

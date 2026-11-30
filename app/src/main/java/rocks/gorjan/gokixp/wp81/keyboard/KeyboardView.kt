@@ -259,6 +259,220 @@ class KeyboardView(
 
     private var joystickView: JoystickView? = null
 
+    // ------------------------------------------------------------ shape: full / compact / split
+
+    enum class Shape { FULL, COMPACT, SPLIT }
+
+    /** Full width, a narrower floating keyboard, or two halves with an empty middle. */
+    var shape: Shape = Shape.FULL
+        set(value) { if (field != value) { field = value; reshaped() } }
+
+    /** Compact keyboard width, as a share of the screen. */
+    var compactWidth: Float = 0.75f
+        set(value) { if (field != value) { field = value; reshaped() } }
+
+    /** Split keyboard's empty middle, as a share of the screen. */
+    var splitGap: Float = 0.25f
+        set(value) { if (field != value) { field = value; reshaped() } }
+
+    /** Where a compact keyboard sits: -1 left, 0 centre, 1 right. */
+    var compactAlign: Int = 0
+        set(value) { if (field != value) { field = value; reshaped() } }
+
+    /** The keyboard's width changed (folded / unfolded); the service picks that screen's shape. */
+    var onWidthChanged: (() -> Unit)? = null
+
+    override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
+        super.onSizeChanged(w, h, oldw, oldh)
+        if (w != oldw) post { onWidthChanged?.invoke() }
+    }
+
+    /** The arrows beside a compact keyboard moved it; the service saves where to. */
+    var onCompactAlignChanged: ((Int) -> Unit)? = null
+
+    /** Where the keys start, and how far the right half of a split keyboard is pushed. */
+    private var areaLeft = 0f
+    private var splitPx = 0f
+    private var areaWidth = 0
+
+    private var leftArrow: android.widget.ImageView? = null
+    private var rightArrow: android.widget.ImageView? = null
+
+    private fun reshaped() {
+        laidOutAt.clear()
+        if (shape == Shape.COMPACT) attachArrows() else detachArrows()
+        requestLayout()
+    }
+
+    /** How wide the keys themselves are for a keyboard [width] wide. */
+    fun keyAreaWidth(width: Int): Int = when (shape) {
+        Shape.FULL -> width
+        Shape.COMPACT -> (width * compactWidth).toInt()
+        Shape.SPLIT -> (width * (1f - splitGap)).toInt()
+    }
+
+    private fun attachArrows() {
+        if (leftArrow != null) return
+        fun arrow(asset: String, step: Int) = android.widget.ImageView(context).apply {
+            setImageDrawable(SvgIcon.fromAsset(context, "$ICONS/$asset"))
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            imageTintList = android.content.res.ColorStateList.valueOf(palette.foreground)
+            alpha = 0.8f
+            isClickable = true
+            setOnClickListener {
+                KeyboardHaptics.key(this)
+                compactAlign = (compactAlign + step).coerceIn(-1, 1)
+                onCompactAlignChanged?.invoke(compactAlign)
+            }
+        }
+        leftArrow = arrow("appbar.chevron.left.svg", -1).also { addView(it) }
+        rightArrow = arrow("appbar.chevron.right.svg", 1).also { addView(it) }
+    }
+
+    private fun detachArrows() {
+        leftArrow?.let { removeView(it) }
+        rightArrow?.let { removeView(it) }
+        leftArrow = null
+        rightArrow = null
+    }
+
+    /**
+     * Where each key of [row] is painted: its left edge and its width.
+     *
+     * Split keyboards push every key from the middle of the row onwards right by the gap; a
+     * wide key that spans the middle (the space bar) stretches across it instead.
+     */
+    private fun placements(row: Row): List<Pair<Float, Int>> {
+        val out = ArrayList<Pair<Float, Int>>(row.keys.size)
+        val half = layout.columns / 2f
+        var units = row.indentStart
+        var x = areaLeft + gap / 2f + row.indentStart * (keyW + gap)
+        var shifted = splitPx <= 0f
+        for (key in row.keys) {
+            var painted = spanWidth(key.span)
+            val start = units
+            val end = units + key.span
+            if (!shifted) {
+                if (start >= half - 0.01f) {
+                    x += splitPx; shifted = true
+                } else if (end > half + 0.01f) {
+                    if (key.span >= 2f) { painted += splitPx.toInt(); shifted = true }
+                    else if ((start + end) / 2f >= half) { x += splitPx; shifted = true }
+                }
+            }
+            out += x to painted
+            x += painted + gap
+            units = end
+        }
+        return out
+    }
+
+    // ------------------------------------------------------------ resize mode
+
+    /** While on, the keys are dimmed and their edges can be dragged. Tap the middle: done. */
+    var resizing = false
+        set(value) {
+            field = value
+            setWillNotDraw(!value)
+            invalidate()
+        }
+
+    /** New key height (a scale), keyboard width or split gap (shares of the screen). */
+    var onResizeHeight: ((Float) -> Unit)? = null
+    var onResizeWidth: ((Float) -> Unit)? = null
+    var onResizeGap: ((Float) -> Unit)? = null
+    var onResizeDone: (() -> Unit)? = null
+
+    private var keysBottom = 0f
+    private enum class Grip { NONE, HEIGHT, LEFT, RIGHT, GAP_LEFT, GAP_RIGHT }
+    private var grip = Grip.NONE
+    private var downX = 0f
+    private var downY = 0f
+    private var startScale = 1f
+    private var startAreaW = 0
+    private var startSplit = 0f
+    private var moved = false
+    private val resizePaint = android.graphics.Paint(android.graphics.Paint.ANTI_ALIAS_FLAG)
+
+    override fun onInterceptTouchEvent(ev: android.view.MotionEvent): Boolean =
+        resizing || super.onInterceptTouchEvent(ev)
+
+    override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
+        if (!resizing) return super.onTouchEvent(event)
+        val w = width.toFloat()
+        val reach = 28f * resources.displayMetrics.density
+        when (event.actionMasked) {
+            android.view.MotionEvent.ACTION_DOWN -> {
+                downX = event.x; downY = event.y; moved = false
+                startScale = keyHeightScale; startAreaW = areaWidth; startSplit = splitPx
+                val left = areaLeft
+                val right = areaLeft + areaWidth + splitPx
+                val mid = w / 2f
+                grip = when {
+                    event.y < reach * 1.6f -> Grip.HEIGHT
+                    shape == Shape.SPLIT && kotlin.math.abs(event.x - (mid - splitPx / 2f)) < reach -> Grip.GAP_LEFT
+                    shape == Shape.SPLIT && kotlin.math.abs(event.x - (mid + splitPx / 2f)) < reach -> Grip.GAP_RIGHT
+                    shape != Shape.SPLIT && kotlin.math.abs(event.x - left) < reach * 1.5f -> Grip.LEFT
+                    shape != Shape.SPLIT && kotlin.math.abs(event.x - right) < reach * 1.5f -> Grip.RIGHT
+                    else -> Grip.NONE
+                }
+            }
+            android.view.MotionEvent.ACTION_MOVE -> {
+                val dx = event.x - downX
+                val dy = event.y - downY
+                if (kotlin.math.abs(dx) > 8 || kotlin.math.abs(dy) > 8) moved = true
+                when (grip) {
+                    Grip.HEIGHT -> if (keysBottom > 0f) {
+                        onResizeHeight?.invoke(startScale * (keysBottom - dy) / keysBottom)
+                    }
+                    Grip.LEFT -> onResizeWidth?.invoke((startAreaW - 2 * dx) / w)
+                    Grip.RIGHT -> onResizeWidth?.invoke((startAreaW + 2 * dx) / w)
+                    Grip.GAP_LEFT -> onResizeGap?.invoke((startSplit - 2 * dx) / w)
+                    Grip.GAP_RIGHT -> onResizeGap?.invoke((startSplit + 2 * dx) / w)
+                    Grip.NONE -> Unit
+                }
+            }
+            android.view.MotionEvent.ACTION_UP -> {
+                if (grip == Grip.NONE && !moved) onResizeDone?.invoke()
+                grip = Grip.NONE
+            }
+        }
+        return true
+    }
+
+    override fun dispatchDraw(canvas: android.graphics.Canvas) {
+        super.dispatchDraw(canvas)
+        if (!resizing) return
+        val d = resources.displayMetrics.density
+        val w = width.toFloat()
+        val bottom = if (keysBottom > 0f) keysBottom else height.toFloat()
+        // Dim the keys, outline the keyboard, and draw a handle on every edge that moves.
+        resizePaint.style = android.graphics.Paint.Style.FILL
+        resizePaint.color = android.graphics.Color.argb(150, 0, 0, 0)
+        canvas.drawRect(0f, 0f, w, bottom, resizePaint)
+        resizePaint.color = palette.accent
+        val bar = 5f * d
+        val long = 44f * d
+        fun hBar(cx: Float, y: Float) = canvas.drawRoundRect(cx - long / 2, y - bar / 2, cx + long / 2, y + bar / 2, bar, bar, resizePaint)
+        fun vBar(x: Float, cy: Float) = canvas.drawRoundRect(x - bar / 2, cy - long / 2, x + bar / 2, cy + long / 2, bar, bar, resizePaint)
+        val cy = bottom / 2f
+        if (shape == Shape.SPLIT) {
+            val mid = w / 2f
+            hBar(mid / 2f, bar * 2)
+            hBar(w - mid / 2f, bar * 2)
+            vBar(mid - splitPx / 2f, cy)
+            vBar(mid + splitPx / 2f, cy)
+        } else {
+            hBar(areaLeft + areaWidth / 2f, bar * 2)
+            vBar(areaLeft + bar, cy)
+            vBar(areaLeft + areaWidth - bar, cy)
+        }
+        resizePaint.color = android.graphics.Color.WHITE
+        resizePaint.textAlign = android.graphics.Paint.Align.CENTER
+        resizePaint.textSize = 18f * d
+        canvas.drawText("drag the edges - tap here when done", w / 2f, cy + 6f * d, resizePaint)
+    }
+
     private fun attachJoystick() {
         if (joystickView != null) return
         val view = JoystickView(context, palette)
@@ -741,7 +955,6 @@ class KeyboardView(
     fun setContextualKey(character: String) {
         val view = keys.firstOrNull { it.key.contextual } ?: return
         if (view.key.output == character) return
-        val plain = character == ","
         view.key = view.key.copy(
             output = character,
             label = character,
@@ -749,9 +962,10 @@ class KeyboardView(
             // The emoji panel rides on this key's hold while it is the comma. In a field that
             // wanted a slash or an at sign it is not a comma any more, and a hold offering
             // emoji on a key that now types `/` is a hold nobody would look for.
-            holdAction = if (plain) Action.EMOJI else null
+            // Emoji has its own key now, so the comma holds nothing.
+            holdAction = null
         )
-        view.hintGlyph = if (plain) hintGlyphFor(Action.EMOJI) else null
+        view.hintGlyph = null
         view.invalidate()
     }
 
@@ -903,6 +1117,7 @@ class KeyboardView(
             Action.ENTER -> context.getDrawable(R.drawable.wp81_kb_enter)
             Action.EMOJI -> SvgIcon.fromAsset(context, "$ICONS/appbar.smiley.happy.svg")
             Action.SETTINGS -> SvgIcon.fromAsset(context, "$ICONS/appbar.settings.svg")
+            Action.RESIZE -> SvgIcon.fromAsset(context, "$ICONS/appbar.fullscreen.svg")
             else -> null
         }
         drawable?.mutate()
@@ -921,12 +1136,16 @@ class KeyboardView(
         // keyboard shrink by a fifth: shorter keys, shorter rows, a shorter keyboard, and the
         // app above it reflowing every time the language changed. Only the width of a key
         // should answer to how many of them there are.
-        val reference = verticalUnit(resources, w, REFERENCE_COLUMNS, keyHeightScale, numberRow)
+        val keysW = keyAreaWidth(w)
+        areaWidth = keysW
+        areaLeft = if (shape == Shape.COMPACT) (w - keysW) * (compactAlign + 1) / 2f else 0f
+        splitPx = if (shape == Shape.SPLIT) (w - keysW).toFloat() else 0f
+        val reference = verticalUnit(resources, keysW, REFERENCE_COLUMNS, keyHeightScale, numberRow)
         gap = reference * GAP
         keyH = reference * KEY_ASPECT * keyHeightScale
         // The keys still fill the width, whatever the height was capped to. That is the whole
         // shape of a landscape keyboard: as wide as the screen, no taller than it needs.
-        keyW = (w - layout.columns * gap) / layout.columns
+        keyW = (keysW - layout.columns * gap) / layout.columns
 
         // The cached grids are holding bounds measured against the old geometry. Rotating is
         // the case: a grid laid out in portrait and shown again in landscape would come back
@@ -942,20 +1161,24 @@ class KeyboardView(
         var index = 0
         for (row in layout.rows) {
             val rowH = heightOf(row)
-            for (key in row.keys) {
+            val placed = placements(row)
+            for ((k, key) in row.keys.withIndex()) {
                 val view = keys.getOrNull(index++) ?: continue
                 view.setMetrics(keyW, rowH, gap)
                 // Taller than it is drawn, where the key asks to be. See [Key.overhangTop].
                 val overhang = keyH * key.overhangTop
                 view.overhang = overhang
                 view.measure(
-                    MeasureSpec.makeMeasureSpec(spanWidth(key.span) + gap.toInt(), MeasureSpec.EXACTLY),
+                    MeasureSpec.makeMeasureSpec(placed[k].second + gap.toInt(), MeasureSpec.EXACTLY),
                     MeasureSpec.makeMeasureSpec(
                         (rowH + overhang).toInt() + gap.toInt(), MeasureSpec.EXACTLY
                     )
                 )
             }
         }
+        val arrowSide = MeasureSpec.makeMeasureSpec((keyW * 0.7f).toInt().coerceAtLeast(1), MeasureSpec.EXACTLY)
+        leftArrow?.measure(arrowSide, arrowSide)
+        rightArrow?.measure(arrowSide, arrowSide)
         joystickView?.let { dot ->
             dot.setMetrics(reference)
             val side = MeasureSpec.makeMeasureSpec(dot.side(), MeasureSpec.EXACTLY)
@@ -971,11 +1194,12 @@ class KeyboardView(
         var index = 0
         var y = gap / 2f
         for (row in layout.rows) {
-            var x = gap / 2f + row.indentStart * (keyW + gap)
             val rowH = heightOf(row)
-            for (key in row.keys) {
+            val placed = placements(row)
+            for ((k, key) in row.keys.withIndex()) {
                 val view = keys.getOrNull(index++) ?: continue
-                val painted = spanWidth(key.span)
+                val x = placed[k].first
+                val painted = placed[k].second
                 // The view is half a gutter larger than the key on every side, so it is
                 // laid out shifted back by that much and given that much extra.
                 // Started higher by whatever it overhangs, and ending where it always did,
@@ -987,11 +1211,12 @@ class KeyboardView(
                     (x - gap / 2f).toInt() + painted + gap.toInt(),
                     (y - gap / 2f).toInt() + rowH.toInt() + gap.toInt()
                 )
-                x += painted + gap
             }
             y += rowH + gap
         }
+        keysBottom = y
         placeJoystick()
+        placeArrows(r - l, y)
         // What lets the next switch back to this grid skip the layout pass entirely: these
         // bounds are good for as long as the keyboard is this wide. See [laidOutAt].
         laidOutAt[layout.id] = r - l
@@ -1012,6 +1237,22 @@ class KeyboardView(
      * would never have shown there; the number pad has four columns and it would have shown
      * every time.
      */
+    /** The arrows sit in the free space either side of a compact keyboard, halfway down. */
+    private fun placeArrows(width: Int, keysHeight: Float) {
+        val left = leftArrow ?: return
+        val right = rightArrow ?: return
+        val side = left.measuredWidth
+        val top = ((keysHeight - side) / 2f).toInt()
+        val freeLeft = areaLeft
+        val freeRight = width - areaLeft - areaWidth
+        left.visibility = if (compactAlign > -1 && freeLeft >= side) VISIBLE else GONE
+        right.visibility = if (compactAlign < 1 && freeRight >= side) VISIBLE else GONE
+        val lx = ((freeLeft - side) / 2f).toInt()
+        left.layout(lx, top, lx + side, top + side)
+        val rx = (areaLeft + areaWidth + (freeRight - side) / 2f).toInt()
+        right.layout(rx, top, rx + side, top + side)
+    }
+
     private fun placeJoystick() {
         val dot = joystickView ?: return
         val row = layout.rows.lastOrNull() ?: return
@@ -1022,7 +1263,7 @@ class KeyboardView(
         var top = gap / 2f
         for (i in 0 until layout.rows.lastIndex) top += heightOf(layout.rows[i]) + gap
         // And across to the far side of that row's first key.
-        val after = gap / 2f + row.indentStart * (keyW + gap) + spanWidth(first.span) + gap
+        val after = areaLeft + gap / 2f + row.indentStart * (keyW + gap) + spanWidth(first.span) + gap
 
         // The centre of each gutter, rather than an edge of either.
         val centreX = after - gap / 2f

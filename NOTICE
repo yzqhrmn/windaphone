@@ -108,6 +108,8 @@ THE WORD LISTS
 
 Files:  app/src/main/assets/keyboard/en.trie
         app/src/main/assets/keyboard/en.bigrams
+        app/src/main/assets/keyboard/ru.trie
+        app/src/main/assets/keyboard/ru.bigrams
 
 These are built by tools/dictbuild/ from word frequencies published by
 hermitdave/FrequencyWords, which are themselves counted from the OpenSubtitles
@@ -128,6 +130,20 @@ shipped in the app; their licences vary and six are GPL - Czech, German,
 Italian, Macedonian, Norwegian and Ukrainian. tools/dictbuild/build_dict.py
 names each one and its licence. Should those lists ever ship, they carry the
 same CC BY-SA 3.0 attribution as English does, for the same reason.
+
+Russian now ships too, under that same CC BY-SA 3.0 attribution.
+
+Files:  app/src/main/assets/keyboard/az.trie
+        app/src/main/assets/keyboard/az.bigrams
+
+Azerbaijani is built by tools/dictbuild/build_az.py from the Leipzig Corpora
+Collection (Azerbaijani Wikipedia 2021 and news 2013 corpora), licensed
+CC BY 4.0:
+
+    D. Goldhahn, T. Eckart, U. Quasthoff: Building Large Monolingual
+    Dictionaries at the Leipzig Corpora Collection: From 100 to 200 Languages.
+    LREC 2012. https://wortschatz.uni-leipzig.de
+    https://creativecommons.org/licenses/by/4.0/
 
 
 ================================================================================

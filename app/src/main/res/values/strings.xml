@@ -2,8 +2,8 @@
     <string name="app_name">Windows Phone</string>
 
     <!-- The keyboard, as the system's input-method list and language switcher name it. -->
-    <string name="keyboard_name">Windows Phone Keyboard</string>
-    <string name="accessibility_service_description">Allows the app to lock the screen using the shutdown button while preserving biometric unlock</string>
+    <string name="keyboard_name">Metro Keyboard</string>
+    <string name="accessibility_service_description">Locks the screen and opens the power menu for the launcher, draws the Windows keys (back, Start, search) over other apps, and notes which app is on screen for the task switcher and previous-app jump. Nothing is read from inside apps and nothing leaves the phone.</string>
 
     <!-- Attribution tag labels -->
     <string name="attribution_weather">Weather location access</string>

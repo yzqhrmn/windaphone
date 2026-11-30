@@ -64,6 +64,7 @@ internal object KeyboardSounds {
      */
     fun refresh(context: Context, themeManager: WP81Settings) {
         enabled = themeManager.getWP81KeyboardSound()
+        level = themeManager.getWP81KeyboardSoundVolume() / 100f
         if (enabled) open(context) else close()
     }
 
@@ -165,13 +166,31 @@ internal object KeyboardSounds {
     /** Anything tapped that is not a key: a suggestion, a glyph on the bar, an emoji. */
     fun tap() = play(AudioManager.FX_KEYPRESS_STANDARD)
 
+    /** The click's own loudness setting, 0..1. See [gain]. */
+    @Volatile
+    private var level = 0.4f
+
+    /**
+     * The gain that puts the click at [level] of full loudness whatever the media volume is:
+     * the click plays on the media stream, so a louder media volume is divided back out.
+     * It cannot go above the media volume itself - at media volume zero nothing is heard.
+     */
+    private fun gain(): Float {
+        val a = audio ?: return VOLUME
+        val max = a.getStreamMaxVolume(AudioManager.STREAM_MUSIC).coerceAtLeast(1)
+        val media = a.getStreamVolume(AudioManager.STREAM_MUSIC) / max.toFloat()
+        if (media <= 0f) return 0f
+        return (level / media).coerceIn(0f, 1f)
+    }
+
     private fun play(effect: Int) {
         if (!enabled) return
         val id = sounds[effect]
         val mixer = pool
         if (mixer != null && id != null && synchronized(ready) { id in ready }) {
             try {
-                mixer.play(id, VOLUME, VOLUME, PRIORITY, 0, 1f)
+                val gain = gain()
+                mixer.play(id, gain, gain, PRIORITY, 0, 1f)
                 return
             } catch (e: Exception) {
                 // Fall through to the platform's own path.

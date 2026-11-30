@@ -79,7 +79,7 @@ object Layouts {
     private const val SPACE_OVERHANG = 0.18f
 
     /** Everything on the bottom row that is not the space bar, added up. */
-    private const val FIXED_BOTTOM = SIDE_KEY + 1f + 1f + ENTER_KEY
+    private const val FIXED_BOTTOM = SIDE_KEY + 1f + 1f + 1f + ENTER_KEY
 
     /** What the top row of letters carries in its corners, in order. */
     private const val HINTS = "1234567890"
@@ -106,9 +106,10 @@ object Layouts {
                 label = "&123", span = SIDE_KEY, style = Style.FUNCTION,
                 action = Action.SYMBOLS
             ),
-            // Comma and emoji on one key, marked with a smiley in the corner the way the
-            // number row marks its digits. See [Key.holdAction].
-            Key(output = ",", holdAction = Action.EMOJI, contextual = true),
+            // Emoji has a key of its own, between the symbols and the comma.
+            // Hold it for the keyboard's settings; the gear in its corner says so.
+            Key(style = Style.FUNCTION, action = Action.EMOJI, holdAction = Action.SETTINGS),
+            Key(output = ",", contextual = true),
             // Space takes whatever the row has left, so the same bottom row fills a ten
             // column layout and a twelve column one without either being written out twice.
             Key(
@@ -124,7 +125,8 @@ object Layouts {
             // so a hold on it had already thrown the letters away and swapped in a page
             // nobody asked for before the settings ever opened. The full stop does nothing
             // until the finger comes up, which is what a key carrying a hold has to do.
-            Key(output = ".", hint = "\u2026", holdAction = Action.SETTINGS),
+            // Hold the full stop to resize the keyboard by dragging its edges.
+            Key(output = ".", hint = "\u2026", holdAction = Action.RESIZE),
             Key(span = ENTER_KEY, style = Style.FUNCTION, action = Action.ENTER)
         ),
         heightScale = BOTTOM_ROW_SCALE
@@ -196,7 +198,9 @@ object Layouts {
             Key(
                 output = c.toString(),
                 hint = hints.getOrNull(i)?.toString(),
-                alternates = alternates[c].orEmpty()
+                alternates = alternates[c].orEmpty(),
+                // Turkish and Azerbaijani capitalise i as İ; the root locale would give I.
+                shifted = if (c == 'i' && language in setOf("tr", "az")) "İ" else null
             )
         }
 
@@ -340,6 +344,13 @@ object Layouts {
         "tr_qwerty", "Türkçe", "tr",
         "qwertyuıopğü", "asdfghjklşi", "zxcvbnmöç",
         mapOf('c' to "ç", 's' to "ş", 'g' to "ğ", 'o' to "ö", 'u' to "ü", 'i' to "ı")
+    )
+
+    // Azerbaijani, as Gboard lays it out: ü and ö/ğ on the top row, ı and ə beside l.
+    val AZ_QWERTY = alphabet(
+        "az_qwerty", "Azərbaycanca", "az",
+        "qüertyuiopöğ", "asdfghjklıə", "zxcvbnmçş",
+        mapOf('c' to "ç", 's' to "ş", 'g' to "ğ", 'o' to "ö", 'u' to "ü", 'i' to "ı", 'e' to "ə")
     )
 
     val SV_QWERTY = alphabet(
@@ -503,7 +514,7 @@ object Layouts {
     val ALL_LANGUAGES = listOf(
         EN_QWERTY, CS_QWERTZ, DA_QWERTY, DE_QWERTZ, ES_QWERTY, FI_QWERTY, FR_AZERTY,
         HU_QWERTZ, IT_QWERTY, NB_QWERTY, NL_QWERTY, PL_QWERTY, PT_QWERTY, RO_QWERTY,
-        SK_QWERTZ, SV_QWERTY, TR_QWERTY,
+        SK_QWERTZ, SV_QWERTY, TR_QWERTY, AZ_QWERTY,
         EL_GREEK, MK_CYRILLIC, RU_CYRILLIC, SR_CYRILLIC, UK_CYRILLIC
     )
 

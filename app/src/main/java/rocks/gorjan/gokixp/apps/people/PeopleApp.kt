@@ -186,6 +186,9 @@ class PeopleApp(
      */
     private fun buildAppBar(): MetroAppBar {
         val bar = MetroAppBar(context, palette)
+        // Search on the strip as well: the shell's search key is not there when the user has
+        // switched the navigation bar off, and then this is the only way into it.
+        bar.addCommand("$ICON_DIR/appbar.magnify.svg") { searchContacts() }
         bar.addCommand(ADD_ICON) { showEditor(null, prefillNumber = null) }
         bar.menu = {
             listOf(MetroAppBar.Item("refresh") { refresh() })

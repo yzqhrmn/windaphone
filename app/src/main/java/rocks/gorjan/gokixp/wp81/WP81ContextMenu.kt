@@ -34,6 +34,7 @@ class WP81ContextMenu(
 
     private val scrim = View(context)
     private val panel = LinearLayout(context)
+    private val scroller = android.widget.ScrollView(context)
 
     /**
      * Names what the commands apply to.
@@ -64,7 +65,11 @@ class WP81ContextMenu(
         heading.setPadding(dp(18), dp(14), dp(18), dp(6))
 
         panel.orientation = LinearLayout.VERTICAL
-        addView(panel, LayoutParams(
+        // In a scroller, so a list longer than the screen (add tile) can be scrolled.
+        scroller.isVerticalScrollBarEnabled = false
+        scroller.overScrollMode = OVER_SCROLL_NEVER
+        scroller.addView(panel, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        addView(scroller, LayoutParams(
             LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT, Gravity.TOP).apply {
             marginStart = dp(28)
             marginEnd = dp(28)
@@ -107,11 +112,14 @@ class WP81ContextMenu(
             MeasureSpec.makeMeasureSpec(available, MeasureSpec.EXACTLY),
             MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
         )
-        val panelHeight = panel.measuredHeight
+        val panelHeight = panel.measuredHeight.coerceAtMost(height - dp(32))
         val maxTop = (height - panelHeight - dp(16)).coerceAtLeast(dp(16))
-        (panel.layoutParams as LayoutParams).topMargin =
-            anchorY.toInt().coerceIn(dp(16), maxTop)
-        panel.requestLayout()
+        (scroller.layoutParams as LayoutParams).apply {
+            topMargin = anchorY.toInt().coerceIn(dp(16), maxTop)
+            this.height = panelHeight
+        }
+        scroller.scrollTo(0, 0)
+        scroller.requestLayout()
         playEntrance()
     }
 

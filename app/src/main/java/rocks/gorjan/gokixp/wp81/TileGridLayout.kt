@@ -115,7 +115,8 @@ class TileGridLayout @JvmOverloads constructor(
     /** Resolved top-left cell of each child, parallel to child index. */
     private val placements = mutableListOf<Placement>()
 
-    data class Placement(val col: Int, val row: Int, val cols: Int, val rows: Int)
+    /** [quad] 0..8 places a mini tile in its block, three across; -1 for any other tile. */
+    data class Placement(val col: Int, val row: Int, val cols: Int, val rows: Int, val quad: Int = -1)
 
     // ---------------------------------------------------------------- inline expansion
 
@@ -229,9 +230,16 @@ class TileGridLayout @JvmOverloads constructor(
 
     /** Pixel bounds of a placement, relative to this view. */
     fun boundsOf(p: Placement): android.graphics.Rect {
-        val left = marginPx + p.col * (cellPx + gapPx)
-        val top = topReservePx + p.row * (cellPx + gapPx) +
+        var left = marginPx + p.col * (cellPx + gapPx)
+        var top = topReservePx + p.row * (cellPx + gapPx) +
             if (p.row >= bandRow) bandHeight else 0
+        if (p.quad >= 0) {
+            val side = miniPx()
+            val gm = miniGap()
+            left += (p.quad % 3) * (side + gm)
+            top += (p.quad / 3) * (side + gm)
+            return android.graphics.Rect(left, top, left + side, top + side)
+        }
         return android.graphics.Rect(
             left, top,
             left + spanPx(p.cols), top + spanPx(p.rows)
@@ -292,6 +300,12 @@ class TileGridLayout @JvmOverloads constructor(
     }
 
     private fun spanPx(span: Int) = span * cellPx + (span - 1) * gapPx
+
+    /** The gap between mini tiles: finer than between tiles, like a folder's squares. */
+    private fun miniGap() = (gapPx / 2).coerceAtLeast(1)
+
+    /** The side of a mini tile: three across two cells, the size of a folder's squares. */
+    private fun miniPx() = ((spanPx(2) - 2 * miniGap()) / 3).coerceAtLeast(1)
 
     private fun tileSizeOf(child: View): TileSize =
         (child as? TileView)?.tile?.size ?: TileSize.MEDIUM
@@ -430,14 +444,43 @@ class TileGridLayout @JvmOverloads constructor(
         }
     }
 
-    /** Packs the children as they stand into [placements]. Returns the rows used. */
+    /**
+     * Packs the children as they stand into [placements]. Returns the rows used.
+     *
+     * Mini tiles that follow one another share a block two cells wide, three across like a
+     * folder's squares: up to three take a 2x1 block, up to nine a 2x2. The first carries
+     * the block's footprint and the rest ride in it.
+     */
     private fun pack(): Int {
         val n = childCount
         readSpans(n)
+        val quad = IntArray(n) { -1 }
+        val lead = IntArray(n) { it }
+        var i = 0
+        while (i < n) {
+            val isMini = spanW[i] > 0 && tileSizeOf(getChildAt(i)).mini
+            if (!isMini) { i++; continue }
+            // The run of minis from here, nine at most to a block.
+            var end = i
+            while (end + 1 < n && end + 1 - i < 9 && spanW[end + 1] > 0 &&
+                tileSizeOf(getChildAt(end + 1)).mini) end++
+            val count = end - i + 1
+            spanW[i] = 2.coerceAtMost(columns)
+            spanH[i] = if (count <= 3) 1 else 2
+            for (k in 0 until count) {
+                val j = i + k
+                quad[j] = k
+                lead[j] = i
+                if (k > 0) { spanW[j] = 0; spanH[j] = 0 }
+            }
+            i = end + 1
+        }
         val rows = packSpans(spanW, spanH, n)
         placements.clear()
         for (i in 0 until n) {
-            placements.add(Placement(packedCol[i], packedRow[i], spanW[i], spanH[i]))
+            val l = lead[i]
+            if (quad[i] >= 0) placements.add(Placement(packedCol[l], packedRow[l], 1, 1, quad[i]))
+            else placements.add(Placement(packedCol[i], packedRow[i], spanW[i], spanH[i]))
         }
         return rows
     }
@@ -565,9 +608,11 @@ class TileGridLayout @JvmOverloads constructor(
             // by the tile, because which column a tile is on is the grid's business and
             // it has just this moment decided it. See TileView.tuckHandles.
             (child as? TileView)?.tuckHandles(p.col + p.cols >= columns)
+            val w = if (p.quad >= 0) miniPx() else spanPx(p.cols)
+            val h = if (p.quad >= 0) miniPx() else spanPx(p.rows)
             child.measure(
-                MeasureSpec.makeMeasureSpec(spanPx(p.cols), MeasureSpec.EXACTLY),
-                MeasureSpec.makeMeasureSpec(spanPx(p.rows), MeasureSpec.EXACTLY)
+                MeasureSpec.makeMeasureSpec(w, MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(h, MeasureSpec.EXACTLY)
             )
         }
 

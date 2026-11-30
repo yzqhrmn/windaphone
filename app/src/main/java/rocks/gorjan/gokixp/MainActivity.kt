@@ -1645,7 +1645,8 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             androidx.core.graphics.drawable.DrawableCompat.setTint(
                 tinted, themeManager.getWP81Accent())
             systemApps.add(AppInfo(
-                name = "Settings",
+                // Named apart from Android's own, which sits beside it in the list.
+                name = "App settings",
                 exeName = "settings.exe",
                 packageName = "system.settings",
                 icon = iconStore.square(tinted)
@@ -1883,6 +1884,10 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             Log.e("MainActivity", "Error loading apps", e)
         }
 
+        // Android's Settings is listed as "Phone settings", beside this launcher's own.
+        appInfoMap["com.android.settings"]?.let {
+            appInfoMap["com.android.settings"] = it.copy(name = getCustomOrOriginalName(it.packageName, it.name))
+        }
         return appInfoMap.values.toList().sortedBy { it.name.lowercase() }
     }
 
@@ -2388,7 +2393,9 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     }
     
     fun getCustomOrOriginalName(packageName: String, originalName: String): String {
-        return customNameMappings[packageName] ?: originalName
+        return customNameMappings[packageName]
+            // Android's Settings, told apart from this launcher's ("App settings").
+            ?: if (packageName == "com.android.settings") "Phone settings" else originalName
     }
     
 
@@ -4604,6 +4611,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             inSampleSize = calculateInSampleSize(bounds, maxPx, maxPx)
         }
         val decoded = open()?.use { BitmapFactory.decodeStream(it, null, options) }
+            ?.let { if (path.startsWith("asset") || !path.contains("://")) it else wp81Upright(it, ::open) }
         // Sampling only halves, so a tall wallpaper still lands well above the square it is
         // going in - 1344x2992 asked down to 252 comes back 336x748, a megabyte apiece and
         // seventy of them in the phone's strip. Scaled the rest of the way and the
@@ -6046,8 +6054,21 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         clearNonEssentialCaches()
     }
 
+    /**
+     * Turns with the phone, or stays upright, as set for the screen in use: the folded and
+     * unfolded screens each have their own switch in Settings > theme > rotation.
+     */
+    private fun applyWP81Rotation() {
+        val unfolded = resources.configuration.smallestScreenWidthDp >= 600
+        val wanted = if (themeManager.getWP81Rotate(unfolded))
+            android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER
+        else android.content.pm.ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        if (requestedOrientation != wanted) requestedOrientation = wanted
+    }
+
     override fun onResume() {
         super.onResume()
+        applyWP81Rotation()
         // Back in front of the user, so the next home gesture is one made from here. See
         // wp81AwayBehindAnotherApp, and onNewIntent, which is guaranteed to run first.
         wp81AwayBehindAnotherApp = false
@@ -6121,6 +6142,8 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
 
     override fun onConfigurationChanged(newConfig: android.content.res.Configuration) {
         super.onConfigurationChanged(newConfig)
+        // Folded to unfolded or back: the other screen's rotation setting applies.
+        applyWP81Rotation()
 
         val newOrientation = getCurrentOrientation()
         Log.d("MainActivity", "Configuration changed to: $newOrientation")
@@ -6206,6 +6229,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         
         // Update intent for activity
         setIntent(intent)
+        handleWP81KeyIntent(intent)
 
         // Handle a URL shared into the launcher while it's already running (the common path)
         handleSharedUrlIntent(intent)
@@ -7380,7 +7404,10 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      */
     private var wp81AwayBehindAnotherApp = false
     private val wp81IconProvider by lazy {
-        rocks.gorjan.gokixp.wp81.MonochromeIconProvider(this)
+        rocks.gorjan.gokixp.wp81.MonochromeIconProvider(this).also {
+            it.stylize = themeManager.getWP81StylizeIcons()
+            it.stylizeExcluded = themeManager.getWP81StylizeExcluded()
+        }
     }
 
     private var wp81LiveTileRunnable: Runnable? = null
@@ -7551,6 +7578,22 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         wireWP81Settings(shell)
         wireWP81ActionCenter(shell)
         shell.startScreen.onLaunch = { tile -> launchWP81Tile(tile) }
+        // Press and hold on empty Start: add one of the launcher's own tiles, or go to the
+        // wallpaper or tile settings, or settings as a whole.
+        shell.startScreen.onEmptyLongPress = { rawY -> showWP81StartMenu(rawY) }
+        // A square on a folder tile: opens that app as its own tile would.
+        shell.startScreen.onFolderItemTapped = { _, itemId ->
+            desktopIcons.firstOrNull { it.id == itemId }?.let { icon ->
+                launchWP81Tile(rocks.gorjan.gokixp.wp81.Tile(
+                    id = icon.id,
+                    label = icon.name,
+                    packageName = icon.packageName,
+                    size = rocks.gorjan.gokixp.wp81.TileSize.SMALL,
+                    index = 0,
+                    kind = wp81KindFor(icon)
+                ))
+            }
+        }
         // The wall's pull-down: the shell's own Action Center where the user has asked
         // for it, and Android's own shade where they have not. Read at the moment the
         // gesture fires rather than wired once, so the switch in settings takes effect on
@@ -7661,7 +7704,11 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             // Leaving search behind: coming back to a list still filtered to nothing, with
             // the keyboard up, is not where anyone wants to land after being sent away.
             shell.appList.endSearch()
-            searchTheWebFor(query)
+            rocks.gorjan.gokixp.wp81.WP81Search.searchWeb(this, query)
+        }
+        shell.appList.onAsk = { assistant, query ->
+            shell.appList.endSearch()
+            rocks.gorjan.gokixp.wp81.WP81Search.ask(this, assistant, query)
         }
         shell.navBar.onBack = { onBackPressedDispatcher.onBackPressed() }
         // Holding it: the task switcher. See WP81NavBar.applyHold for why the hold is timed
@@ -7757,40 +7804,21 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         // anyway. The app list is built once and cached, so an app installed since then is
         // invisible until something asks for it again - and until now nothing did short of
         // switching theme.
+        // Holding Start: the task switcher, with the shell's own commands under it. With a
+        // program on screen the hold still puts the program away first.
         shell.navBar.onStartLongPress = {
-            // The command list belongs to the shell, which sits under the window
-            // container - so with a program on screen it would open where nobody could
-            // see it. There the hold does what the tap does: put the program away.
-            if (!minimiseWP81Windows()) shell.contextMenu.show(
-                "start",
-                listOfNotNull(
-                    rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item("settings") {
-                        openWP81Settings()
-                    },
-                    // What is hidden is a fact about the wall, not about whichever tile
-                    // happened to be selected when the user went looking for it - which is
-                    // where this used to be, on the command list of a tile that had nothing
-                    // to do with it. Offered only once something is hidden: a list of
-                    // nothing is a command that answers a question nobody asked.
-                    rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item("hidden tiles") {
-                        showWP81HiddenTiles()
-                    }.takeIf { wp81RestorableTiles().isNotEmpty() },
-                    rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item("refresh app list") {
-                        refreshWP81AppList()
-                        showNotification("App list", "Looking for new apps")
-                    },
-                    // Welcome is where the release notes are, and it is the nearest thing
-                    // this shell has to an about box. Straight to it, rather than to the
-                    // update the tile diverts to: this is a command that was asked for by
-                    // name, not a tile showing something.
-                    rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item("about") {
-                        showWelcomeDialogWP81()
-                    }
-                ),
-                // Low on the screen, next to the key the command came from.
-                shell.height * 0.62f
-            )
+            if (!minimiseWP81Windows()) showWP81TaskSwitcher()
         }
+        // Double-tap Start: lock, through the accessibility service.
+        shell.navBar.onStartDoubleTap = { lockWP81Screen() }
+        // Double-tap back: the app used last.
+        shell.navBar.onBackDoubleTap = {
+            rocks.gorjan.gokixp.wp81.AppHistory.previous(this)?.let {
+                rocks.gorjan.gokixp.wp81.AppHistory.launch(this, it)
+            }
+        }
+        // Hold search: ask an AI app by voice.
+        shell.navBar.onSearchLongPress = { startWP81VoiceAsk() }
         shell.navBar.onStart = {
             when {
                 minimiseWP81Windows() -> Unit
@@ -7802,6 +7830,80 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                 else -> shell.goToStart()
             }
         }
+    }
+
+    /** The commands that used to be the Start hold's own menu, now under the task list. */
+    private fun wp81ShellCommands(): List<rocks.gorjan.gokixp.wp81.WP81TaskSwitcher.Command> =
+        listOfNotNull(
+            rocks.gorjan.gokixp.wp81.WP81TaskSwitcher.Command("settings") { openWP81Settings() },
+            rocks.gorjan.gokixp.wp81.WP81TaskSwitcher.Command("hidden tiles") {
+                showWP81HiddenTiles()
+            }.takeIf { wp81RestorableTiles().isNotEmpty() },
+            rocks.gorjan.gokixp.wp81.WP81TaskSwitcher.Command("refresh app list") {
+                refreshWP81AppList()
+                showNotification("App list", "Looking for new apps")
+            },
+            rocks.gorjan.gokixp.wp81.WP81TaskSwitcher.Command("about") { showWelcomeDialogWP81() },
+        )
+
+    private fun showWP81TaskSwitcher() {
+        val shell = wp81Shell ?: return
+        val history = rocks.gorjan.gokixp.wp81.AppHistory
+        val tasks = history.list(this).take(12).map { pkg ->
+            val label = try {
+                packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0)).toString()
+            } catch (e: Exception) {
+                pkg
+            }
+            val custom = wp81CustomGlyphFor(pkg)
+            val glyph = custom ?: wp81IconProvider.glyphFor(pkg, getAppIcon(pkg), isTile = true)
+            val drawable = when (glyph) {
+                is rocks.gorjan.gokixp.wp81.MonochromeIconProvider.Glyph.Monochrome -> glyph.drawable
+                is rocks.gorjan.gokixp.wp81.MonochromeIconProvider.Glyph.FullColor -> glyph.drawable
+                null -> null
+            }
+            rocks.gorjan.gokixp.wp81.WP81TaskSwitcher.Task(pkg, label, drawable,
+                glyph is rocks.gorjan.gokixp.wp81.MonochromeIconProvider.Glyph.Monochrome)
+        }
+        shell.taskSwitcher.onOpen = { history.launch(this, it) }
+        shell.taskSwitcher.onClose = { history.close(this, it) }
+        shell.taskSwitcher.onCloseAll = { tasks.forEach { t -> history.close(this, t.packageName) } }
+        shell.taskSwitcher.show(tasks, wp81ShellCommands())
+    }
+
+    /** Double-tap Start: needs the launcher's accessibility service to be switched on. */
+    private fun lockWP81Screen() {
+        if (!LockScreenAccessibilityService.lockScreen()) {
+            showNotification("Lock", "Turn on the launcher's accessibility service to lock with a double tap")
+            startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+        }
+    }
+
+    private fun startWP81VoiceAsk() {
+        val shell = wp81Shell ?: return
+        if (checkSelfPermission(android.Manifest.permission.RECORD_AUDIO) !=
+            android.content.pm.PackageManager.PERMISSION_GRANTED
+        ) {
+            requestPermissions(arrayOf(android.Manifest.permission.RECORD_AUDIO), 4711)
+            return
+        }
+        shell.voiceAsk.start()
+    }
+
+    /** Asked for by the keys drawn over other apps: tasks, search, voice ask. */
+    private fun handleWP81KeyIntent(intent: Intent?) {
+        val shell = wp81Shell ?: return
+        when (intent?.action) {
+            LockScreenAccessibilityService.ACTION_TASKS -> shell.post { showWP81TaskSwitcher() }
+            LockScreenAccessibilityService.ACTION_SEARCH -> shell.post {
+                shell.goToAppList()
+                shell.openAppSearch()
+            }
+            LockScreenAccessibilityService.ACTION_VOICE_ASK -> shell.post { startWP81VoiceAsk() }
+            else -> return
+        }
+        // Consumed, so a later resume does not act on it again.
+        intent.action = null
     }
 
     /**
@@ -8454,6 +8556,8 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         // The shell's settings, not Android's. The phone's own command went to the phone's
         // own settings, and on this phone that page is this shell's.
         panel.onAllSettings = { shell.openSettings() }
+        panel.onScreenRecord = { rocks.gorjan.gokixp.wp81.ScreenRecorder.toggle(this) }
+        panel.screenRecording = { rocks.gorjan.gokixp.wp81.ScreenRecorder.isRecording }
 
         // The strip is the handle the panel is pulled out of, which is how the phone did
         // it: what comes down follows the finger the whole way rather than playing an
@@ -9515,21 +9619,26 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * page would stall it for seconds.
      */
     private fun changeWP81TileIcon(tile: rocks.gorjan.gokixp.wp81.Tile) {
-        val shell = wp81Shell ?: return
         val icon = desktopIcons.firstOrNull { it.id == tile.id } ?: return
+        changeWP81AppIcon(icon.packageName, tile.label)
+    }
+
+    /** Opens the Metro icon picker for any app, by package. */
+    private fun changeWP81AppIcon(packageName: String, label: String) {
+        val shell = wp81Shell ?: return
         val picker = shell.iconPicker
 
-        picker.show(tile.label)
+        picker.show(label)
         picker.onPicked = { path ->
-            applyWP81CustomIcon(icon.packageName, path)
+            applyWP81CustomIcon(packageName, path)
             picker.dismiss()
         }
         picker.onResetToDefault = {
-            applyWP81CustomIcon(icon.packageName, "default")
+            applyWP81CustomIcon(packageName, "default")
             picker.dismiss()
         }
         picker.onBrowse = {
-            setPendingImagePick(PICK_TARGET_WP81_ICON_PREFIX + icon.packageName)
+            setPendingImagePick(PICK_TARGET_WP81_ICON_PREFIX + packageName)
             imagePickerLauncher.launch("image/*")
         }
         // A pack the user already has on is a set of icons they chose, so it is worth
@@ -9880,6 +9989,85 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         refreshWP81AppList()
         // And the Action Center keeps its own copy of every app's mark, as does the strip.
         wp81Shell?.actionCenter?.invalidateApps()
+        if (wp81IconsPageLoaded) loadWP81IconsPage()
+    }
+
+    // ---- icons settings page ----------------------------------------------------------
+
+    private var wp81IconsPageLoaded = false
+
+    /** Fills the icons page: every launchable app, colour logos first. */
+    private fun loadWP81IconsPage() {
+        wp81IconsPageLoaded = true
+        Thread {
+            val pm = packageManager
+            val launcher = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_LAUNCHER)
+            val apps = pm.queryIntentActivities(launcher, 0)
+                .distinctBy { it.activityInfo.packageName }
+                .filter { it.activityInfo.packageName != packageName }
+                .map { info ->
+                    val pkg = info.activityInfo.packageName
+                    val label = getCustomOrOriginalName(pkg, info.loadLabel(pm).toString())
+                    val custom = wp81CustomGlyphFor(pkg)
+                    val glyph = custom ?: wp81IconProvider.glyphFor(pkg, getAppIcon(pkg), isTile = true)
+                    val source = wp81IconProvider.sourceOf(pkg)
+                    val detail = when {
+                        custom != null -> "your icon"
+                        source == rocks.gorjan.gokixp.wp81.MonochromeIconProvider.Source.THEMED -> "app's own themed icon"
+                        source == rocks.gorjan.gokixp.wp81.MonochromeIconProvider.Source.STYLIZED -> "stylised logo"
+                        source == rocks.gorjan.gokixp.wp81.MonochromeIconProvider.Source.NOTIFICATION -> "notification icon"
+                        else -> "colour logo"
+                    }
+                    val drawable = when (glyph) {
+                        is rocks.gorjan.gokixp.wp81.MonochromeIconProvider.Glyph.Monochrome -> glyph.drawable
+                        is rocks.gorjan.gokixp.wp81.MonochromeIconProvider.Glyph.FullColor -> glyph.drawable
+                        null -> null
+                    }
+                    rocks.gorjan.gokixp.wp81.WP81SettingsView.IconApp(
+                        pkg, label, drawable,
+                        glyph is rocks.gorjan.gokixp.wp81.MonochromeIconProvider.Glyph.Monochrome,
+                        detail)
+                }
+                .sortedWith(compareBy({ it.detail != "colour logo" }, { it.label.lowercase() }))
+            runOnUiThread { wp81Shell?.settingsPage?.setIconApps(apps) }
+        }.start()
+    }
+
+    /** The commands for one app on the icons page. */
+    private fun showWP81IconAppMenu(pkg: String, label: String, anchorY: Float) {
+        val shell = wp81Shell ?: return
+        val items = mutableListOf<rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item>()
+        items.add(rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item("choose icon") {
+            changeWP81AppIcon(pkg, label)
+        })
+        if (iconStore.has(pkg)) {
+            items.add(rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item("use default icon") {
+                applyWP81CustomIcon(pkg, "default")
+            })
+        }
+        val themed = wp81IconProvider.sourceOf(pkg) ==
+            rocks.gorjan.gokixp.wp81.MonochromeIconProvider.Source.THEMED
+        if (!themed && wp81IconProvider.stylize && wp81IconProvider.canStylize(pkg)) {
+            val excluded = themeManager.getWP81StylizeExcluded()
+            val keep = pkg !in excluded
+            items.add(rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item(
+                if (keep) "keep colour logo" else "stylise logo") {
+                val next = if (keep) excluded + pkg else excluded - pkg
+                themeManager.setWP81StylizeExcluded(next)
+                wp81IconProvider.stylizeExcluded = next
+                applyWP81IconStyleChange(pkg)
+            })
+        }
+        shell.contextMenu.show(label, items, anchorY)
+    }
+
+    /** Repaints everything wearing an app mark after the stylise settings changed. */
+    private fun applyWP81IconStyleChange(pkg: String? = null) {
+        if (pkg != null) wp81IconProvider.invalidate(pkg) else wp81IconProvider.invalidateAll()
+        refreshWP81Tiles()
+        refreshWP81AppList()
+        wp81Shell?.actionCenter?.invalidateApps()
+        if (wp81IconsPageLoaded) loadWP81IconsPage()
     }
 
     /** Hides a built-in tile from Start. Its position is kept for when it comes back. */
@@ -9932,6 +10120,36 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     }
 
     /** Lists what has been hidden, so any of it can be put back. */
+    private fun showWP81StartMenu(rawY: Float) {
+        val shell = wp81Shell ?: return
+        shell.contextMenu.show("start", listOf(
+            rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item("add tile") { showWP81AddTile(rawY) },
+            rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item("wallpaper") {
+                openWP81Settings(); shell.settingsPage.showPage("wallpaper")
+            },
+            rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item("tile settings") {
+                openWP81Settings(); shell.settingsPage.showPage("tiles")
+            },
+            rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item("app settings") { openWP81Settings() },
+        ), rawY)
+    }
+
+    /** The launcher's own tiles (weather, clock, notes...) and any hidden ones, to pin. */
+    private fun showWP81AddTile(rawY: Float) {
+        val shell = wp81Shell ?: return
+        val items = mutableListOf<rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item>()
+        for (id in wp81RestorableTiles()) {
+            items += rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item(wp81BuiltInLabel(id).lowercase()) {
+                restoreWP81Tile(id)
+            }
+        }
+        for (app in getSystemAppsList().sortedBy { it.name.lowercase() }) {
+            if (app.packageName == "system.settings") continue
+            items += rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item(app.name.lowercase()) { pinWP81Tile(app) }
+        }
+        shell.contextMenu.show("add tile", items, rawY)
+    }
+
     private fun showWP81HiddenTiles() {
         val shell = wp81Shell ?: return
         val hidden = wp81RestorableTiles()
@@ -10050,14 +10268,56 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         // applier that owns that, rather than through the palette.
         shell.settingsPage.setScreenControls(
             hideNavBar = themeManager.getWP81HideNavBar(),
-            fullscreen = themeManager.getWP81Fullscreen()
+            hideSystemStatus = themeManager.getWP81HideSystemStatusBar(),
+            hideSystemNav = themeManager.getWP81HideSystemNavBar()
         )
-        shell.settingsPage.onHideNavBarChanged = { hidden ->
-            themeManager.setWP81HideNavBar(hidden)
+        shell.settingsPage.setNavBarAutoHide(themeManager.getWP81NavBarAutoHide())
+        shell.settingsPage.setNavBarEverywhere(themeManager.getWP81NavBarEverywhere())
+        shell.settingsPage.onNavBarEverywhereChanged = { on ->
+            themeManager.setWP81NavBarEverywhere(on)
+            if (on && !LockScreenAccessibilityService.isServiceEnabled()) {
+                showNotification("Navigation bar",
+                    "Turn on the launcher's accessibility service to show it over other apps")
+                startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+            LockScreenAccessibilityService.refreshBar()
+        }
+        shell.settingsPage.onNavBarAutoHideChanged = { on ->
+            themeManager.setWP81NavBarAutoHide(on)
             applyWP81NavBarVisibility()
         }
-        shell.settingsPage.onFullscreenChanged = { enabled ->
-            themeManager.setWP81Fullscreen(enabled)
+        shell.settingsPage.setRotation(themeManager.getWP81Rotate(false), themeManager.getWP81Rotate(true))
+        shell.settingsPage.onRotateChanged = { unfolded, on ->
+            themeManager.setWP81Rotate(unfolded, on)
+            applyWP81Rotation()
+        }
+        shell.settingsPage.onBackgroundModeChanged = { mode ->
+            themeManager.setWP81StartBackgroundMode(mode)
+            applyWP81StartBackground()
+            refreshWP81Tiles()
+        }
+        shell.settingsPage.onHideNavBarChanged = { hidden ->
+            themeManager.setWP81HideNavBar(hidden)
+            // applyWP81NavBarVisibility also tells the copy over other apps.
+            applyWP81NavBarVisibility()
+        }
+        shell.settingsPage.onSearchSettingsChanged = { shell.appList.refreshSearchExtras() }
+        shell.settingsPage.setNavBarStyle(
+            themeManager.getWP81NavBarSize(), themeManager.getWP81NavBarThin())
+        shell.settingsPage.onNavBarStyleChanged = { size, thin ->
+            themeManager.setWP81NavBarSize(size)
+            themeManager.setWP81NavBarThin(thin)
+            applyWP81NavBarVisibility()
+            findViewById<View>(R.id.root_container)?.let {
+                androidx.core.view.ViewCompat.requestApplyInsets(it)
+            }
+        }
+        shell.settingsPage.onHideSystemStatusBarChanged = { hidden ->
+            themeManager.setWP81HideSystemStatusBar(hidden)
+            applyWP81Fullscreen()
+        }
+        shell.settingsPage.onHideSystemNavBarChanged = { hidden ->
+            themeManager.setWP81HideSystemNavBar(hidden)
             applyWP81Fullscreen()
         }
         // Nothing to lay out either way - the gesture reads the setting when it fires -
@@ -10096,6 +10356,19 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         // What the apps are wearing. The row opens the list of installed packs; the switch
         // under it decides whether the answer reaches Start as well as the app list.
         shell.settingsPage.onIconPack = { anchorY -> showIconPackChooser(anchorY) }
+        shell.settingsPage.setStylizeIcons(themeManager.getWP81StylizeIcons())
+        shell.settingsPage.onStylizeIconsChanged = { on ->
+            themeManager.setWP81StylizeIcons(on)
+            wp81IconProvider.stylize = on
+            applyWP81IconStyleChange()
+        }
+        shell.settingsPage.onIconsPageOpened = { loadWP81IconsPage() }
+        shell.settingsPage.placeIcon = { view, d, key, box, glyph ->
+            wp81IconProvider.placeInk(view, d, key, box, glyph)
+        }
+        shell.settingsPage.onIconAppTapped = { pkg, label, anchorY ->
+            showWP81IconAppMenu(pkg, label, anchorY)
+        }
         shell.settingsPage.onIconPackOnTilesChanged = { onTiles ->
             themeManager.setWP81IconPackOnTiles(onTiles)
             commitIconPack()
@@ -10667,6 +10940,11 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         val shell = wp81Shell ?: return
         val source = themeManager.getWP81StartBackground()
         val focusX = themeManager.getWP81StartBackgroundFocusX()
+        // Through the tiles or fixed behind them; and through the tiles means every tile,
+        // painted or not - see WP81Settings.getWP81HideTileColors.
+        shell.startScreen.pictureBehind = themeManager.getWP81StartBackgroundMode() == "behind"
+        shell.startScreen.tileColorsHidden = themeManager.getWP81HideTileColors()
+        shell.settingsPage.setBackgroundMode(themeManager.getWP81StartBackgroundMode())
         // Set before the photo: the drift is cut out of the crop, so the crop has to know
         // whether there will be any before it is taken.
         shell.setBackgroundDrift(themeManager.getWP81StartBackgroundDrift())
@@ -10716,9 +10994,40 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             inPreferredConfig = Bitmap.Config.RGB_565
         }
         open()?.use { BitmapFactory.decodeStream(it, null, options) }
+            ?.let { wp81Upright(it, ::open) }
     } catch (e: Exception) {
         Log.e("MainActivity", "WP8.1: failed to load start background $source", e)
         null
+    }
+
+    /**
+     * Turns a photo the way the camera meant it to stand. Phones save most photos sideways
+     * with a note (EXIF orientation) saying which way is up; decoding ignores the note.
+     */
+    private fun wp81Upright(bitmap: Bitmap, open: () -> java.io.InputStream?): Bitmap {
+        val orientation = try {
+            open()?.use {
+                androidx.exifinterface.media.ExifInterface(it).getAttributeInt(
+                    androidx.exifinterface.media.ExifInterface.TAG_ORIENTATION,
+                    androidx.exifinterface.media.ExifInterface.ORIENTATION_NORMAL)
+            } ?: return bitmap
+        } catch (e: Exception) {
+            return bitmap
+        }
+        val m = android.graphics.Matrix()
+        when (orientation) {
+            androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_90 -> m.postRotate(90f)
+            androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_180 -> m.postRotate(180f)
+            androidx.exifinterface.media.ExifInterface.ORIENTATION_ROTATE_270 -> m.postRotate(270f)
+            androidx.exifinterface.media.ExifInterface.ORIENTATION_FLIP_HORIZONTAL -> m.postScale(-1f, 1f)
+            androidx.exifinterface.media.ExifInterface.ORIENTATION_FLIP_VERTICAL -> m.postScale(1f, -1f)
+            androidx.exifinterface.media.ExifInterface.ORIENTATION_TRANSPOSE -> { m.postRotate(90f); m.postScale(-1f, 1f) }
+            androidx.exifinterface.media.ExifInterface.ORIENTATION_TRANSVERSE -> { m.postRotate(270f); m.postScale(-1f, 1f) }
+            else -> return bitmap
+        }
+        val turned = Bitmap.createBitmap(bitmap, 0, 0, bitmap.width, bitmap.height, m, true)
+        if (turned !== bitmap) bitmap.recycle()
+        return turned
     }
 
     /** The folder page currently open, if any. */
@@ -11414,7 +11723,11 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
 
     private fun applyWP81NavBarVisibility() {
         val shell = wp81Shell ?: return
+        shell.setNavBarStyle(themeManager.getWP81NavBarSize(), themeManager.getWP81NavBarThin())
         shell.setNavBarShown(!themeManager.getWP81HideNavBar())
+        shell.navBarAutoHide = themeManager.getWP81NavBarAutoHide()
+        // The copy drawn over other apps follows the same size and style.
+        LockScreenAccessibilityService.refreshBar()
         rebaseFloatingWindowsForWP81()
         paintWP81NavBar()
     }
@@ -11437,8 +11750,10 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         controller.systemBarsBehavior =
             androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
-        val bars = androidx.core.view.WindowInsetsCompat.Type.systemBars()
-        if (themeManager.getWP81Fullscreen()) controller.hide(bars) else controller.show(bars)
+        val status = androidx.core.view.WindowInsetsCompat.Type.statusBars()
+        val nav = androidx.core.view.WindowInsetsCompat.Type.navigationBars()
+        if (themeManager.getWP81HideSystemStatusBar()) controller.hide(status) else controller.show(status)
+        if (themeManager.getWP81HideSystemNavBar()) controller.hide(nav) else controller.show(nav)
         findViewById<View>(R.id.root_container)?.let {
             androidx.core.view.ViewCompat.requestApplyInsets(it)
         }

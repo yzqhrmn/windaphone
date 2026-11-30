@@ -240,7 +240,7 @@ class WP81TileHost(
                 // lined up in a column, and "9:05" is how the time is said.
                 val timePattern =
                     if (android.text.format.DateFormat.is24HourFormat(context)) "H:mm" else "h:mm"
-                val small = tile.size == TileSize.SMALL
+                val small = tile.size.isTiny
                 val weekday = java.text.SimpleDateFormat("EEE", locale).format(now)
                     .lowercase(locale)
                 // The date over the time, both on the front: a clock is the one tile whose
@@ -359,7 +359,10 @@ class WP81TileHost(
                     WeatherStore.temperature(current.getDouble("temperature_2m"), unit).toString(),
                 unit = "\u00b0$unit",
                 high = degrees(high, unit),
-                low = degrees(low, unit)
+                low = degrees(low, unit),
+                code = current.optInt("weather_code", -1),
+                night = current.optInt("is_day", 1) == 0,
+                days = forecastDays(daily, unit),
             )
         } catch (e: Exception) {
             android.util.Log.w(TAG, "could not read the weather", e)
@@ -386,6 +389,28 @@ class WP81TileHost(
         return BatteryFaceView.Reading(reading.percent, reading.charging)
     }
 
+    /** The next five days for the 4x2 strip: short day name, mark, high and low. */
+    private fun forecastDays(daily: org.json.JSONObject?, unit: String): List<WeatherFaceView.Day> {
+        daily ?: return emptyList()
+        val dates = daily.optJSONArray("time") ?: return emptyList()
+        val codes = daily.optJSONArray("weather_code")
+        val highs = daily.optJSONArray("temperature_2m_max")
+        val lows = daily.optJSONArray("temperature_2m_min")
+        val parse = java.text.SimpleDateFormat("yyyy-MM-dd", java.util.Locale.US)
+        val name = java.text.SimpleDateFormat("EEE", java.util.Locale.getDefault())
+        val out = mutableListOf<WeatherFaceView.Day>()
+        for (i in 0 until minOf(5, dates.length())) {
+            val label = try { name.format(parse.parse(dates.getString(i))!!) } catch (e: Exception) { "" }
+            out += WeatherFaceView.Day(
+                label,
+                codes?.optInt(i, -1) ?: -1,
+                degrees(highs?.optDouble(i), unit) ?: "",
+                degrees(lows?.optDouble(i), unit) ?: "",
+            )
+        }
+        return out
+    }
+
     /** One end of the day, in the scale the tile is set in, or null where there is none. */
     private fun degrees(celsius: Double?, unit: String): String? {
         if (celsius == null || celsius.isNaN()) return null
@@ -405,7 +430,7 @@ class WP81TileHost(
         val locale = java.util.Locale.getDefault()
         val now = java.util.Date()
         val calendar = java.util.Calendar.getInstance()
-        val small = size == TileSize.SMALL
+        val small = size.isTiny
 
         // The day of the month as the number with the weekday against it - "Sun 30" -
         // which is how a date is read, the number being what is looked for and the

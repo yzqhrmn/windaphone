@@ -45,7 +45,7 @@ import rocks.gorjan.gokixp.R
 @SuppressLint("ViewConstructor")
 class MetroPanorama(
     context: Context,
-    private val palette: WP81Palette
+    private var palette: WP81Palette
 ) : LinearLayout(context) {
 
     /** Fired when the panorama settles on a section. */
@@ -240,7 +240,7 @@ class MetroPanorama(
             val label = TextView(context).apply {
                 this.text = text
                 typeface = ResourcesCompat.getFont(context, R.font.segoeui_light)
-                textSize = TITLE_SP
+                textSize = if (pivotStyle) PIVOT_HEADER_SP else TITLE_SP
                 includeFontPadding = false
                 maxLines = 1
                 setPadding(0, dp(4), dp(TITLE_GAP_DP), dp(10))
@@ -334,8 +334,9 @@ class MetroPanorama(
             // panorama of six lists to the cost of the one or two actually visible.
             page.visibility = if (kotlin.math.abs(delta) < 1.2f) VISIBLE else INVISIBLE
         }
-        headerRow.translationX = -titleOffsetFor(position)
-        titleLabel.translationX = titleDriftAt(position)
+        headerRow.translationX = -titleOffsetFor(position) +
+            if (pivotStyle) dp(PIVOT_EDGE_DP).toFloat() else 0f
+        titleLabel.translationX = if (pivotStyle) 0f else titleDriftAt(position)
         repaintTitles()
     }
 
@@ -415,6 +416,34 @@ class MetroPanorama(
     }
 
     /** The section you are on is lit; the ones either side of it stand back. */
+    /**
+     * Windows Phone *pivot* rather than panorama: the title small, capitals and still (like
+     * "SETTINGS"), the section headers large and stood in from the edge. Used by every
+     * settings screen.
+     */
+    var pivotStyle = false
+        set(value) {
+            field = value
+            titleLabel.isAllCaps = value
+            titleLabel.typeface = ResourcesCompat.getFont(context,
+                if (value) R.font.segoeui_semibold else R.font.segoeui_light)
+            titleLabel.translationX = 0f
+            (titleLabel.layoutParams as? FrameLayout.LayoutParams)?.let {
+                it.marginStart = if (value) dp(PIVOT_EDGE_DP) else 0
+                it.topMargin = dp(if (value) PIVOT_TITLE_TOP_DP else APP_TITLE_TOP_DP)
+                titleLabel.layoutParams = it
+            }
+            rebuildStrip()
+            requestLayout()
+        }
+
+    /** Re-colours the title and the headers, for a theme switched while it is open. */
+    fun applyPalette(p: WP81Palette) {
+        palette = p
+        titleLabel.setTextColor(p.foreground)
+        repaintTitles()
+    }
+
     private fun repaintTitles() {
         if (titleLabels.isEmpty()) return
         val current = currentPage()
@@ -474,7 +503,7 @@ class MetroPanorama(
 
         private fun fitTo(room: Int) {
             val name = text?.toString().orEmpty()
-            val base = sp(APP_TITLE_SP)
+            val base = sp(if (pivotStyle) PIVOT_TITLE_SP else APP_TITLE_SP)
             if (name.isBlank() || room <= 0) {
                 setTextSize(TypedValue.COMPLEX_UNIT_PX, base)
                 return
@@ -638,6 +667,10 @@ class MetroPanorama(
         const val APP_TITLE_MAX_TRAVEL = 0.5f
 
         const val TITLE_SP = 30f
+        const val PIVOT_TITLE_SP = 15f
+        const val PIVOT_HEADER_SP = 46f
+        const val PIVOT_EDGE_DP = 20
+        const val PIVOT_TITLE_TOP_DP = 16
         const val TITLE_GAP_DP = 22
         const val SETTLE_MS = 260L
 

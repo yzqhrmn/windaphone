@@ -55,6 +55,8 @@ class WP81Shell(
     val settingsPage = WP81SettingsView(context, palette)
     val contextMenu = WP81ContextMenu(context, palette)
     val iconPicker = WP81IconPicker(context, palette)
+    val taskSwitcher = WP81TaskSwitcher(context, palette)
+    val voiceAsk = WP81VoiceAsk(context, palette)
 
     /** Picks a tile's colour. Opened from the key strip while a tile is selected. */
     val colorPicker = WP81ColorPicker(context, palette)
@@ -149,6 +151,8 @@ class WP81Shell(
 
 
     init {
+        startScreen.onScrolledBy = { dy -> onContentScrolled(dy) }
+        appList.onScrolledBy = { dy -> onContentScrolled(dy) }
         setBackgroundColor(palette.background)
 
         pages.addView(startScreen, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -204,6 +208,11 @@ class WP81Shell(
             topMargin = dp(WP81StatusBar.HEIGHT_DP)
             bottomMargin = dp(WP81NavBar.HEIGHT_DP)
         })
+
+        addView(taskSwitcher, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply {
+            topMargin = dp(WP81StatusBar.HEIGHT_DP)
+        })
+        addView(voiceAsk, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
         // The switcher clears the keys too, unlike the real one - which filled a display
         // that had the three keys in hardware below it. Here they are drawn, and back is
@@ -276,7 +285,16 @@ class WP81Shell(
         startScreen.onEditModeChanged = { editing -> refreshNavMode() }
         // Tapped: whatever is in front, if it has a search; Cortana if it has not.
         // Held: Cortana, always. See searchHere.
-        navBar.onSearch = { (searchHere() ?: onCortana)?.invoke() }
+        // On Start the key opens the app list's search (apps, then web and AI) rather than
+        // Cortana; holding it is still Cortana everywhere.
+        navBar.onSearch = {
+            val here = searchHere()
+            when {
+                here != null -> here()
+                where() == Place.START -> openAppSearch()
+                else -> onCortana?.invoke()
+            }
+        }
         navBar.onSearchLongPress = { onCortana?.invoke() }
 
         post { applyPageProgress(0f) }
@@ -293,7 +311,66 @@ class WP81Shell(
      * view to sit beside that container. See `MainActivity.rebaseFloatingWindowsForWP81`.
      */
     val navBarInsetPx: Int
-        get() = if (navBarShown) dp(WP81NavBar.HEIGHT_DP) else 0
+        get() = if (navBarShown && !navBarAutoHide) dp(WP81NavBar.HEIGHT_DP) else 0
+
+    // ---------------------------------------------------------------- auto-hide
+
+    /**
+     * Whether the keys slide away while content scrolls down and come back on a scroll up
+     * or a swipe up from near the bottom. While on, the pages run under the keys rather than
+     * stopping above them, so hiding them never relays out a list mid-scroll.
+     */
+    var navBarAutoHide = false
+        set(value) {
+            if (field == value) return
+            field = value
+            if (!value) tuckNavBar(false)
+            applyNavBarInset()
+        }
+
+    private var navBarTucked = false
+    private var scrollRun = 0
+
+    /** Fed by the scrolling pages: positive is content moving up (scrolling down). */
+    fun onContentScrolled(dy: Int) {
+        if (!navBarAutoHide || !navBarShown || dy == 0) return
+        scrollRun = if ((dy > 0) == (scrollRun > 0)) scrollRun + dy else dy
+        val threshold = dp(AUTO_HIDE_SCROLL_DP)
+        if (scrollRun > threshold) tuckNavBar(true)
+        else if (scrollRun < -threshold) tuckNavBar(false)
+    }
+
+    /** Slides the keys off the bottom edge, or back. */
+    fun tuckNavBar(tuck: Boolean) {
+        if (navBarTucked == tuck) return
+        navBarTucked = tuck
+        navBar.animate().cancel()
+        navBar.animate()
+            .translationY(if (tuck) navBar.height.toFloat().coerceAtLeast(dp(WP81NavBar.HEIGHT_DP).toFloat()) else 0f)
+            .setDuration(if (tuck) 220L else 180L)
+            .setInterpolator(android.view.animation.DecelerateInterpolator())
+            .start()
+    }
+
+    private var edgeSwipeFromY = -1f
+
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (navBarAutoHide && navBarTucked) {
+            when (ev.actionMasked) {
+                // Above Android's own gesture zone, so a swipe from the very edge still
+                // goes home while one starting a little higher brings the keys back.
+                MotionEvent.ACTION_DOWN ->
+                    edgeSwipeFromY = if (ev.y > height - dp(AUTO_HIDE_EDGE_DP)) ev.y else -1f
+                MotionEvent.ACTION_MOVE ->
+                    if (edgeSwipeFromY >= 0f && edgeSwipeFromY - ev.y > dp(AUTO_HIDE_SWIPE_DP)) {
+                        edgeSwipeFromY = -1f
+                        tuckNavBar(false)
+                    }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> edgeSwipeFromY = -1f
+            }
+        }
+        return super.dispatchTouchEvent(ev)
+    }
 
     /**
      * Draws the three keys, or takes them off the screen and gives the wall their height.
@@ -307,11 +384,28 @@ class WP81Shell(
      * is the phone's own: see `WP81Settings.getWP81HideNavBar`, which is where the switch
      * for this lives and where that reasoning is.
      */
+    /** Resizes the three keys and restyles their icons, and moves everything above them. */
+    fun setNavBarStyle(size: WP81NavBar.Size, thin: Boolean) {
+        navBar.applyStyle(size, thin)
+        navBar.layoutParams = navBar.layoutParams.apply { height = dp(WP81NavBar.HEIGHT_DP) }
+        applyNavBarInset()
+    }
+
     fun setNavBarShown(shown: Boolean) {
         if (navBarShown == shown) return
         navBarShown = shown
+        if (!shown) { navBarTucked = false; navBar.translationY = 0f }
         navBar.visibility = if (shown) VISIBLE else GONE
+        applyNavBarInset()
+    }
+
+    private fun applyNavBarInset() {
         val inset = navBarInsetPx
+        // Floating keys cover the end of the wall, so it gets that much more room to scroll.
+        startScreen.setBottomClearance(
+            if (navBarShown && navBarAutoHide) dp(WP81NavBar.HEIGHT_DP) else 0)
+        appList.setBottomClearance(
+            if (navBarShown && navBarAutoHide) dp(WP81NavBar.HEIGHT_DP) else 0)
         for (view in clearsNavBar) {
             // MarginLayoutParams rather than this view's own: the toast is lifted out to
             // the host's root once the shell is on screen and is laid out there by a
@@ -477,6 +571,8 @@ class WP81Shell(
      * from here rather than from a second set of call sites saying the same thing.
      */
     fun refreshNavMode() {
+        // Somewhere new: the keys are wanted again.
+        tuckNavBar(false)
         refreshSearchKey()
         secondaryBar.setMode(
             when {
@@ -625,6 +721,7 @@ class WP81Shell(
 
     /** Pages to the app list and drops straight into search, keyboard up. */
     fun openAppSearch() {
+        appList.refreshSearchExtras()
         folderPage.hide()
         goToAppList()
         // Not with the phone on its side: a keyboard there takes two thirds of the screen
@@ -699,7 +796,7 @@ class WP81Shell(
         Place.PROGRAM -> programSearch
         // Already searching is not a reason to withhold it: the key then puts the cursor
         // back in the field it opened, which is what somebody pressing it again wants.
-        Place.APP_LIST -> ({ appList.beginSearch() })
+        Place.APP_LIST -> ({ appList.refreshSearchExtras(); appList.beginSearch() })
         else -> null
     }
 
@@ -746,7 +843,8 @@ class WP81Shell(
         // folder page is open - none of those are paged left-right.
         if (startScreen.isEditMode || appList.isJumpListVisible() ||
             isFolderOpen() || isSettingsOpen() || actionCenter.isOpen() ||
-            contextMenu.isShowing() || iconPicker.isShowing() || inputDialog.isShowing()
+            contextMenu.isShowing() || iconPicker.isShowing() || inputDialog.isShowing() ||
+            taskSwitcher.isShowing() || voiceAsk.isShowing()
         ) return false
         when (ev.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -825,7 +923,10 @@ class WP81Shell(
                 // in either, so there is nothing to undo and endSearch below answers for
                 // both - a finger that turned back, and a search the user opened by hand
                 // before swiping away from it.
-                if (target == 1f && searchOnAppListOpen) appList.beginSearch(animated = false)
+                if (target == 1f && searchOnAppListOpen) {
+                    appList.refreshSearchExtras()
+                    appList.beginSearch(animated = false)
+                }
                 else if (target != 1f) appList.endSearch(animated = false)
             }
         }
@@ -857,6 +958,8 @@ class WP81Shell(
         // The outermost thing on screen, and the only one drawn over everything: what is
         // behind it is not what the user is looking at, so it answers first.
         if (actionCenter.handleBack()) return true
+        if (voiceAsk.isShowing()) { voiceAsk.cancel(); return true }
+        if (taskSwitcher.isShowing()) { taskSwitcher.dismiss(); return true }
         if (isPicking()) {
             // Backing out of picking returns to whatever asked for it.
             val cancelled = onPickerCancelled
@@ -912,6 +1015,8 @@ class WP81Shell(
         settingsPage.applyPalette(p)
         contextMenu.applyPalette(p)
         iconPicker.applyPalette(p)
+        taskSwitcher.applyPalette(p)
+        voiceAsk.applyPalette(p)
         inputDialog.applyPalette(p)
         toast.applyPalette(p)
         statusBar.applyPalette(p)
@@ -919,6 +1024,15 @@ class WP81Shell(
     }
 
     companion object {
+        /** How far a scroll must run one way before the keys follow it. */
+        private const val AUTO_HIDE_SCROLL_DP = 24
+
+        /** Where a swipe up must start, measured from the bottom edge, to bring them back. */
+        private const val AUTO_HIDE_EDGE_DP = 72
+
+        /** And how far it must travel. */
+        private const val AUTO_HIDE_SWIPE_DP = 24
+
         private const val PAGE_MS = 173L
 
         /** How far across the screen a drag must travel to change page. */

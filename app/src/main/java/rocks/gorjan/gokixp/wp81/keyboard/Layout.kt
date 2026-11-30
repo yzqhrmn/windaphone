@@ -176,6 +176,9 @@ enum class Action {
 
     EMOJI,
 
+    /** Resize the keyboard by dragging handles on it. */
+    RESIZE,
+
     /**
      * The emoji panel's other half: moving between the emoji and the GIFs.
      *

@@ -50,8 +50,16 @@ class WeatherFaceView(
         val temperature: String,
         val unit: String,
         val high: String?,
-        val low: String?
+        val low: String?,
+        /** The sky now, for the mark beside the figure. */
+        val code: Int = -1,
+        val night: Boolean = false,
+        /** The days ahead, for the 4x2's forecast strip. */
+        val days: List<Day> = emptyList(),
     )
+
+    /** One day of the strip: "Mon", its mark, and how high and low it goes. */
+    data class Day(val name: String, val code: Int, val high: String, val low: String)
 
     private var reading: Reading? = null
 
@@ -107,9 +115,32 @@ class WeatherFaceView(
         invalidate()
     }
 
+    /** A weather mark, tinted to the tile's ink, drawn into [l],[t] at [size] square. */
+    private fun drawMark(canvas: Canvas, code: Int, night: Boolean, l: Float, t: Float, size: Float) {
+        val res = WeatherCodes.glyph(code, night) ?: return
+        val d = androidx.core.content.ContextCompat.getDrawable(context, res)?.mutate() ?: return
+        d.setTint(palette.onAccent())
+        d.setBounds(l.toInt(), t.toInt(), (l + size).toInt(), (t + size).toInt())
+        d.draw(canvas)
+    }
+
     override fun onDraw(canvas: Canvas) {
         val reading = this.reading ?: return
         if (width == 0 || height == 0) return
+        val c = if (cell > 0) cell else 0
+        // 4x2 (or wider, not taller): the days ahead, as a strip of five.
+        if (c > 0 && width >= 3 * c && height < 3 * c && reading.days.isNotEmpty()) {
+            drawStrip(canvas, reading); return
+        }
+        // A small tile (1x1, mini): the mark for the sky now, with the figure under it.
+        if (c > 0 && width < 1.5f * c && height < 1.5f * c) {
+            drawSmall(canvas, reading); return
+        }
+        // 2x2 and up: corners. The range top left, the mark and figure top right, the
+        // place bottom left.
+        if (c > 0 && width >= 2 * c && height >= 2 * c) {
+            drawCorners(canvas, reading); return
+        }
 
         val ink = palette.onAccent()
         for (paint in listOf(placePaint, conditionPaint, figurePaint, unitPaint, rangePaint)) {
@@ -206,6 +237,84 @@ class WeatherFaceView(
      * and then all of it together: a range set at a size the figure was not would read as
      * belonging to something else.
      */
+    private fun drawCorners(canvas: Canvas, reading: Reading) {
+        val ink = palette.onAccent()
+        val pad = dp(EDGE_DP)
+        val depth = (height - paddingBottom).toFloat()
+        for (p in listOf(placePaint, figurePaint, unitPaint, rangePaint)) p.color = ink
+
+        // The figure, top right, a good deal larger than before.
+        figurePaint.textSize = minOf(width * 0.30f, depth * 0.38f)
+        unitPaint.textSize = figurePaint.textSize * UNIT_SHARE
+        val figW = figurePaint.measureText(reading.temperature)
+        val unitW = unitPaint.measureText(reading.unit)
+        val right = width - pad
+        val baseline = pad - figurePaint.ascent() - figurePaint.descent() * 0.2f
+        val figLeft = right - figW - unitW
+        canvas.drawText(reading.temperature, figLeft, baseline, figurePaint)
+        canvas.drawText(reading.unit, figLeft + figW,
+            baseline + figurePaint.ascent() - unitPaint.ascent(), unitPaint)
+
+        // The mark for the sky now, in front of the figure and as tall as its digits.
+        val markSize = -figurePaint.ascent() * 0.85f
+        drawMark(canvas, reading.code, reading.night,
+            figLeft - markSize - dp(6), baseline - markSize, markSize)
+
+        // The range for the day, top left: high over low.
+        rangePaint.textSize = sp(RANGE_SP + 3f)
+        var y = pad - rangePaint.ascent()
+        reading.high?.let { canvas.drawText(it, pad, y, rangePaint); y += height(rangePaint) }
+        reading.low?.let { canvas.drawText(it, pad, y, rangePaint) }
+
+        // The place, bottom left.
+        placePaint.textSize = sp(PLACE_SP + 2f)
+        reading.place.takeIf { it.isNotBlank() }?.let {
+            canvas.drawText(fit(it, placePaint, width - 2 * pad), pad,
+                depth - pad - placePaint.descent(), placePaint)
+        }
+    }
+
+    /** A small tile: the sky's mark in the middle, the temperature small in the top right. */
+    private fun drawSmall(canvas: Canvas, reading: Reading) {
+        val depth = (height - paddingBottom).toFloat()
+        val markSize = minOf(width, depth.toInt()) * 0.5f
+        drawMark(canvas, reading.code, reading.night,
+            (width - markSize) / 2f, (depth - markSize) / 2f, markSize)
+        rangePaint.color = palette.onAccent()
+        rangePaint.textSize = minOf(sp(RANGE_SP), width * 0.18f)
+        val text = reading.temperature + "°"
+        val pad = dp(EDGE_DP) * 0.6f
+        canvas.drawText(text, width - pad - rangePaint.measureText(text),
+            pad - rangePaint.ascent(), rangePaint)
+    }
+
+    private fun drawStrip(canvas: Canvas, reading: Reading) {
+        val ink = palette.onAccent()
+        for (p in listOf(placePaint, rangePaint)) p.color = ink
+        val pad = dp(EDGE_DP)
+        val depth = (height - paddingBottom).toFloat()
+        val days = reading.days.take(5)
+        val colW = (width - 2 * pad) / days.size
+        placePaint.textSize = minOf(sp(PLACE_SP + 2f), depth * 0.13f)
+        rangePaint.textSize = minOf(sp(RANGE_SP + 3f), depth * 0.13f)
+        val nameY = pad - placePaint.ascent()
+        val lowY = depth - pad - rangePaint.descent()
+        val highY = lowY - height(rangePaint)
+        val markTop = nameY + placePaint.descent() + dp(4)
+        val markBottom = highY + rangePaint.ascent() - dp(4)
+        val markSize = minOf(markBottom - markTop, colW * 0.6f).coerceAtLeast(0f)
+        for ((i, d) in days.withIndex()) {
+            val cx = pad + colW * i + colW / 2f
+            fun centred(text: String, paint: Paint, y: Float) =
+                canvas.drawText(text, cx - paint.measureText(text) / 2f, y, paint)
+            centred(d.name, placePaint, nameY)
+            drawMark(canvas, d.code, false, cx - markSize / 2f,
+                markTop + (markBottom - markTop - markSize) / 2f, markSize)
+            centred(d.high, rangePaint, highY)
+            centred(d.low, rangePaint, lowY)
+        }
+    }
+
     private fun drawReading(
         canvas: Canvas,
         reading: Reading,

@@ -42,6 +42,9 @@ internal class ClipboardPopup(
     /** A clip was chosen. The window has already put itself away by the time this runs. */
     var onPicked: ((Clip) -> Unit)? = null
 
+    /** Pin, delete or clear changed the history; the host shows it again. */
+    var onChanged: (() -> Unit)? = null
+
     private val column = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
 
     private val scroll = ScrollView(context).apply {
@@ -98,7 +101,7 @@ internal class ClipboardPopup(
         scroll.setBackgroundColor(blend(GROUND_ALPHA))
 
         val rowH = (keyW * ROW_HEIGHT).toInt()
-        val wanted = (rowH * clips.size + (keyW * PAD).toInt() * 2).coerceAtMost(height)
+        val wanted = (rowH * (clips.size + 1) + (keyW * PAD).toInt() * 2).coerceAtMost(height)
         window.width = anchor.width
         window.height = wanted
         if (window.isShowing) window.dismiss()
@@ -128,8 +131,39 @@ internal class ClipboardPopup(
         column.removeAllViews()
         val pad = (keyW * PAD).toInt()
         column.setPadding(0, pad, 0, pad)
+        // A "clear" link along the top, as on Gboard: it leaves pinned clips alone.
+        column.addView(TextView(context).apply {
+            text = "clear unpinned"
+            typeface = ResourcesCompat.getFont(context, R.font.segoeui_regular)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, keyW * AGE_TEXT)
+            setTextColor(palette.accent)
+            val side = (keyW * PAD * 2).toInt()
+            setPadding(side, pad, side, pad)
+            gravity = Gravity.END
+            isClickable = true
+            setOnClickListener {
+                KeyboardHaptics.key(it)
+                ClipboardStore.clearUnpinned(context)
+                onChanged?.invoke()
+            }
+        }, wide())
         for (clip in clips) column.addView(row(clip, keyW), wide())
     }
+
+    /** A small icon button on a clip row. */
+    private fun rowButton(asset: String, keyW: Float, tint: Int, action: () -> Unit) =
+        android.widget.ImageView(context).apply {
+            setImageDrawable(rocks.gorjan.gokixp.wp81.SvgIcon.fromAsset(context, "custom_icons_8/$asset"))
+            setColorFilter(tint)
+            val p = (keyW * 0.18f).toInt()
+            setPadding(p, p, p, p)
+            isClickable = true
+            setOnClickListener {
+                KeyboardHaptics.key(it)
+                action()
+            }
+            layoutParams = LinearLayout.LayoutParams((keyW * 0.9f).toInt(), (keyW * 0.9f).toInt())
+        }
 
     /**
      * One clip: what it says, and how long ago it was said.
@@ -174,6 +208,16 @@ internal class ClipboardPopup(
                     LinearLayout.LayoutParams.WRAP_CONTENT
                 ).apply { marginStart = side }
             )
+            // Pin keeps it for good; the cross forgets it.
+            addView(rowButton(if (clip.pinned) "appbar.pin.remove.svg" else "appbar.pin.svg", keyW,
+                if (clip.pinned) palette.accent else palette.foregroundSubtle) {
+                ClipboardStore.setPinned(context, clip.text, !clip.pinned)
+                onChanged?.invoke()
+            })
+            addView(rowButton("appbar.close.svg", keyW, palette.foregroundSubtle) {
+                ClipboardStore.delete(context, clip.text)
+                onChanged?.invoke()
+            })
             isClickable = true
             setOnClickListener {
                 KeyboardHaptics.key(it)
@@ -195,7 +239,9 @@ internal class ClipboardPopup(
             minutes == 1 -> "1 min ago"
             minutes < 60 -> "$minutes min ago"
             minutes < 120 -> "1 hour ago"
-            else -> "2 hours ago"
+            minutes < 60 * 24 -> "${minutes / 60} hours ago"
+            minutes < 60 * 48 -> "yesterday"
+            else -> "${minutes / (60 * 24)} days ago"
         }
     }
 

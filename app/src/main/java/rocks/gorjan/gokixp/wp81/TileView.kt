@@ -1369,7 +1369,7 @@ class TileView(
                 mediaNext.visibility = if (media?.canSkipNext == true) VISIBLE else GONE
             }
         }
-        if (!tile.size.isStrip && tile.size != TileSize.SMALL) mediaTitle.maxLines = 2
+        if (!tile.size.isStrip && !tile.size.isTiny) mediaTitle.maxLines = 2
         applyMediaControlMetrics()
     }
 
@@ -1616,6 +1616,31 @@ class TileView(
      * came from is on the front, as a dot on the app itself.
      */
     /** What its preview is showing, if it has one. See [setFolderPreview]. */
+    /** Where the last press came down, in this tile's own coordinates. */
+    var lastDownX = 0f
+        private set
+    var lastDownY = 0f
+        private set
+
+    override fun dispatchTouchEvent(ev: android.view.MotionEvent): Boolean {
+        if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+            lastDownX = ev.x
+            lastDownY = ev.y
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    /** The folder's app under the last press, or null for the name band or a blank square. */
+    fun folderEntryAtLastDown(): FolderPreviewView.Entry? {
+        val preview = folderPreview ?: return null
+        if (!hasFolderPreview || preview.visibility != VISIBLE) return null
+        val loc = IntArray(2)
+        val mine = IntArray(2)
+        preview.getLocationInWindow(loc)
+        getLocationInWindow(mine)
+        return preview.entryAt(lastDownX - (loc[0] - mine[0]), lastDownY - (loc[1] - mine[1]))
+    }
+
     val folderPreviewEntries: List<FolderPreviewView.Entry>
         get() = folderPreview?.contents.orEmpty()
 
@@ -1862,7 +1887,8 @@ class TileView(
         // Held before anything else is decided, so a forecast that arrived at a 1x1 is
         // still there to lay across the tile once it is grown. See [showsLive].
         weatherReading = reading
-        val show = reading != null && showsLive()
+        // Shown at every size, the 1x1 included: there it is the sky's mark and the figure.
+        val show = reading != null
         // Nothing to show and nothing built to show it in, which is every tile but one.
         // Asked on every weather refresh, so it answers before it builds anything.
         if (!show && weatherFace == null) return
@@ -2079,7 +2105,7 @@ class TileView(
         flipBackCorner.visibility = if (isEditMode || !earnsBack) GONE else VISIBLE
         // The 1x1's corner is measured against the tile rather than in dp - see onMeasure,
         // which is where the tile's own size is known.
-        if (tile.size == TileSize.SMALL) return
+        if (tile.size.isTiny) return
         val edge = if (tile.size.isStrip) FLIP_CORNER_STRIP_DP else FLIP_CORNER_DP
         for (corner in listOf(flipCorner, flipBackCorner, alarmCorner)) {
             val params = corner.layoutParams as? LayoutParams ?: continue
@@ -2146,7 +2172,7 @@ class TileView(
     private fun applyAlarmMarkVisibility() {
         alarmMark.visibility = when {
             alarmMark.drawable == null || isEditMode -> GONE
-            tile.size == TileSize.SMALL -> GONE
+            tile.size.isTiny -> GONE
             else -> VISIBLE
         }
         // Nothing to aim at while there is no mark, and a corner that swallowed taps for a
@@ -3979,10 +4005,22 @@ class TileView(
             if (dim > 0f) {
                 canvas.drawColor(Color.argb((255 * dim).toInt(), 0, 0, 0))
             }
+        } else if (fillAlpha < 1f) {
+            // A picture fixed behind the wall: the tile's colour lets some of it through.
+            canvas.drawColor(Color.argb((Color.alpha(fill) * fillAlpha).toInt(),
+                Color.red(fill), Color.green(fill), Color.blue(fill)))
         } else {
             canvas.drawColor(fill)
         }
     }
+
+    /** How much of a tile's colour covers what is behind it, 0..1. Below 1 behind-mode. */
+    var fillAlpha: Float = 1f
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidate()
+        }
 
     /** Re-reads size-dependent layout: label visibility, glyph scale, text padding. */
     fun applySize() {
@@ -4244,7 +4282,7 @@ class TileView(
         // than half of a 1x1, which is why it had none at all; a quarter of whatever the
         // tile actually is holds on every screen and every grid, and is a corner rather
         // than the tile.
-        if (tile.size == TileSize.SMALL) {
+        if (tile.size.isTiny) {
             for (corner in listOf(flipCorner, flipBackCorner)) {
                 (corner.layoutParams as? LayoutParams)?.let { params ->
                     corner.layoutParams = params.apply {

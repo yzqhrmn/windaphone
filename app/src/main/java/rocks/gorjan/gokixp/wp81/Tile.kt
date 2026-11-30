@@ -17,7 +17,15 @@ package rocks.gorjan.gokixp.wp81
  * decide what it has room for - but they are points on a range now rather than the whole
  * of it.
  */
-data class TileSize(val cols: Int, val rows: Int) {
+data class TileSize(
+    val cols: Int,
+    val rows: Int,
+    /** A quarter of a 1x1: up to four of these in a row share one cell, two by two. */
+    val mini: Boolean = false,
+) {
+
+    /** A 1x1 or a mini: room for an icon and nothing else. */
+    val isTiny: Boolean get() = cols <= 1 && rows <= 1
 
     /**
      * What this footprint is written down as.
@@ -26,7 +34,7 @@ data class TileSize(val cols: Int, val rows: Int) {
      * under, so a wall arranged before sizes were free reads back exactly as it was left.
      * Anything else is written as its spans - "3x2" - which [fromName] reads either way.
      */
-    val name: String get() = LEGACY_NAMES[this] ?: "${cols}x$rows"
+    val name: String get() = if (mini) "MINI" else LEGACY_NAMES[this] ?: "${cols}x$rows"
 
     /** The next footprint the resize chevron offers. */
     fun next(): TileSize {
@@ -63,6 +71,9 @@ data class TileSize(val cols: Int, val rows: Int) {
 
     companion object {
         val SMALL = TileSize(1, 1)
+
+        /** A quarter of [SMALL]. See [mini]. */
+        val MINI = TileSize(1, 1, mini = true)
 
         // One-row strips, two to four cells across. Wide enough for a line of text and a
         // control beside it, without giving up a whole band of the grid to one tile.
@@ -109,6 +120,7 @@ data class TileSize(val cols: Int, val rows: Int) {
 
         fun fromName(name: String?): TileSize {
             if (name.isNullOrEmpty()) return MEDIUM
+            if (name == "MINI") return MINI
             for ((size, stored) in LEGACY_NAMES) if (stored == name) return size
             val parts = name.split('x')
             if (parts.size != 2) return MEDIUM

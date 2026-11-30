@@ -49,10 +49,25 @@ class StartScreenView(
      */
     private val content = LinearLayout(context)
 
+    /**
+     * Room kept under the last row for keys that float over the wall (auto-hide), so the
+     * arrow and the last tiles can still be scrolled clear of them.
+     */
+    fun setBottomClearance(px: Int) {
+        if (content.paddingBottom == px) return
+        content.setPadding(content.paddingLeft, content.paddingTop, content.paddingRight, px)
+    }
+
     /** The way to the app list, for anyone who has not found the swipe. */
     private val appListArrow = ImageView(context)
 
     var onOpenAppList: (() -> Unit)? = null
+
+    /** A press and hold on empty wall, at screen height [rawY]. */
+    var onEmptyLongPress: ((rawY: Float) -> Unit)? = null
+
+    /** One of a folder tile's small squares was tapped: open that app (by desktop icon id). */
+    var onFolderItemTapped: ((folder: Tile, itemId: String) -> Unit)? = null
 
     /**
      * A folder tile was tapped and wants its contents.
@@ -351,6 +366,7 @@ class StartScreenView(
         addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         setBackgroundColor(palette.background)
         setOnClickListener { if (isEditMode) exitEditMode() }
+
     }
 
     // ---------------------------------------------------------------- data
@@ -605,6 +621,7 @@ class StartScreenView(
         val view = TileView(context, tile, palette)
         view.countsEnabled = countsEnabled
         view.tileColorsHidden = tileColorsHidden
+        view.fillAlpha = if (pictureBehind && startBackground != null) BEHIND_TILE_ALPHA else 1f
         view.dimAllTiles = dimAllTiles
         view.dimAmount = dimAmount
         view.showsBackdrop = tile.id !in picturesHidden
@@ -630,14 +647,15 @@ class StartScreenView(
                 // accident while moving one.
                 // A folder does not go anywhere: it opens where it is. Turning the wall
                 // out for it would be the wall leaving for a page that never arrives.
+                // A folder's small squares are its apps: a tap on one opens that app, and a
+                // tap on the folder's name opens the folder.
+                !isEditMode && tile.kind == Tile.Kind.FOLDER &&
+                    view.folderEntryAtLastDown() != null ->
+                    view.folderEntryAtLastDown()?.let { onFolderItemTapped?.invoke(tile, it.id) }
                 !isEditMode && tile.kind == Tile.Kind.FOLDER -> toggleFolder(tile)
                 !isEditMode -> launchWithTurnstile(tile, view)
-                // Tapping a different tile moves the selection to it rather than dropping
-                // out and making the user press and hold all over again. Resizing three
-                // tiles in a row is one gesture and two taps this way, not three
-                // long-presses.
-                editingView !== view -> enterEditMode(view)
-                // Tapping the tile already in hand puts it down, as tapping the wall does.
+                // Any tap while a tile is in hand puts it down - on the tile itself, on
+                // another tile, or on the wall - the way Windows Phone did.
                 else -> exitEditMode()
             }
         }
@@ -755,8 +773,13 @@ class StartScreenView(
         // The phone's shorter side, whichever way it is being held: that is the width the
         // wall was designed across, and what a tile's size is worked out from.
         val metrics = resources.displayMetrics
+        // Capped at a phone's width so a foldable's unfolded (near-square) screen gets
+        // more columns of phone-sized tiles instead of four giant ones.
         val basis = metricBasisOverride
-            ?: kotlin.math.min(metrics.widthPixels, metrics.heightPixels)
+            ?: kotlin.math.min(
+                kotlin.math.min(metrics.widthPixels, metrics.heightPixels),
+                (MAX_BASIS_DP * metrics.density).toInt()
+            )
         grid.metricBasis = basis
         bandGrid?.metricBasis = basis
         val across = if (autoColumns) {
@@ -1653,6 +1676,8 @@ class StartScreenView(
      * The size is read off how many grid columns the finger has reached from the tile's
      * left edge, so the tile follows the drag instead of cycling through sizes.
      */
+    private var resizeMoved = false
+
     private fun handleResizeDrag(view: TileView, event: MotionEvent) {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
@@ -1660,15 +1685,24 @@ class StartScreenView(
                 resizeTouchRawY = event.rawY
                 resizeStartWidth = view.width.toFloat()
                 resizeStartHeight = view.height.toFloat()
+                resizeMoved = false
             }
             MotionEvent.ACTION_MOVE -> {
+                val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+                if (!resizeMoved &&
+                    kotlin.math.abs(event.rawX - resizeTouchRawX) < slop &&
+                    kotlin.math.abs(event.rawY - resizeTouchRawY) < slop
+                ) return
+                resizeMoved = true
                 val widthNow = resizeStartWidth + (event.rawX - resizeTouchRawX)
                 val heightNow = resizeStartHeight + (event.rawY - resizeTouchRawY)
                 // Against the grid the tile is actually in. A tile inside an opened
                 // folder is packed by the band's own grid, and measuring its drag against
                 // the wall's cells made every size it snapped to the wrong one.
                 val home = gridOf(view)
-                val wanted = TileSize.forSpan(
+                // Dragged in below most of a cell either way: the mini size.
+                val mini = widthNow < home.cellSize * 0.8f && heightNow < home.cellSize * 0.8f
+                val wanted = if (mini) TileSize.MINI else TileSize.forSpan(
                     home.columnsForWidth(widthNow),
                     home.rowsForHeight(heightNow)
                 )
@@ -1678,8 +1712,44 @@ class StartScreenView(
                     home.requestLayout()
                 }
             }
-            MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> commit()
+            MotionEvent.ACTION_UP -> {
+                // A tap on the arrow, not a drag: small, medium, full width, and round.
+                if (!resizeMoved) cycleSize(view) else commit()
+            }
+            MotionEvent.ACTION_CANCEL -> commit()
         }
+    }
+
+    /**
+     * Steps a tile through 1x1, 2x2 and full width. A tile that grows keeps its place,
+     * growing to the left from the right edge of the wall rather than jumping to the next
+     * row - so a tile in the right-hand column no longer has to be moved before it can grow.
+     */
+    private fun cycleSize(view: TileView) {
+        val home = gridOf(view)
+        // The largest a tap reaches: the classic wide tile, 4x2.
+        val full = TileSize.WIDE
+        val next = when (view.tile.size) {
+            TileSize.SMALL -> TileSize.MEDIUM
+            TileSize.MEDIUM -> full
+            else -> TileSize.SMALL
+        }
+        val oldRight = view.left + view.width
+        val oldTop = view.top
+        val cell = view.width / view.tile.size.cols.coerceAtLeast(1)
+        view.tile.size = next
+        view.applySize()
+        // Where the grown tile should sit: its right edge where it was, or as far right
+        // as the wall goes, and its top where it was.
+        val wantW = cell * next.cols
+        val wantH = cell * next.rows
+        val centreX = (oldRight.coerceAtMost(home.width) - wantW / 2f).coerceAtLeast(wantW / 2f)
+        val centreY = oldTop + wantH / 2f
+        val from = home.indexOfChild(view)
+        val to = home.dropIndexFor(view, centreX, centreY)
+        if (from >= 0 && to >= 0 && to != from) place(view, home, from, to)
+        else home.requestLayout()
+        commit()
     }
 
     // ---------------------------------------------------------------- drag to reorder
@@ -1822,6 +1892,88 @@ class StartScreenView(
     }
 
     /** True when a point in this view's coordinates falls inside [view]'s laid-out bounds. */
+    // ------------------------------------------------------------ taps on empty wall
+
+    private var emptyDownX = 0f
+    private var emptyDownY = 0f
+    private var emptyPress = false
+    private var emptyHeld = false
+    private val emptyHold = Runnable {
+        if (emptyPress && !isEditMode && dragView == null) {
+            emptyHeld = true
+            performHapticFeedback(android.view.HapticFeedbackConstants.LONG_PRESS)
+            onEmptyLongPress?.invoke(emptyDownY)
+        }
+    }
+
+    /** Whether [x],[y] (this view's coordinates) is on a tile or one of its handles. */
+    private fun overTile(x: Float, y: Float): Boolean {
+        val reach = 28f * resources.displayMetrics.density
+        var hit = false
+        val here = IntArray(2)
+        getLocationOnScreen(here)
+        forEachTileView { v ->
+            if (hit || v.visibility != VISIBLE || !v.isShown) return@forEachTileView
+            val loc = IntArray(2)
+            v.getLocationOnScreen(loc)
+            val l = loc[0] - here[0].toFloat()
+            val t = loc[1] - here[1].toFloat()
+            // The selected tile's handles reach past its edges.
+            val pad = if (v === editingView) reach else 0f
+            if (x >= l - pad && x <= l + v.width + pad && y >= t - pad && y <= t + v.height + pad) hit = true
+        }
+        return hit
+    }
+
+    /**
+     * Taps and holds on the wall between tiles. Read off the raw touches because the
+     * scroller underneath never reports a click of its own: a tap there ends edit mode,
+     * and a hold opens the Start menu.
+     */
+    override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        when (ev.actionMasked) {
+            MotionEvent.ACTION_DOWN -> {
+                emptyDownX = ev.x
+                emptyDownY = ev.y
+                emptyHeld = false
+                emptyPress = !overTile(ev.x, ev.y) && !overAppListArrow(ev.x, ev.y)
+                removeCallbacks(emptyHold)
+                if (emptyPress && !isEditMode) {
+                    postDelayed(emptyHold, android.view.ViewConfiguration.getLongPressTimeout().toLong())
+                }
+            }
+            MotionEvent.ACTION_MOVE -> {
+                val slop = android.view.ViewConfiguration.get(context).scaledTouchSlop
+                if (emptyPress && (kotlin.math.abs(ev.x - emptyDownX) > slop ||
+                        kotlin.math.abs(ev.y - emptyDownY) > slop)) {
+                    emptyPress = false
+                    removeCallbacks(emptyHold)
+                }
+            }
+            MotionEvent.ACTION_UP -> {
+                removeCallbacks(emptyHold)
+                if (emptyPress && !emptyHeld && isEditMode) exitEditMode()
+                emptyPress = false
+            }
+            MotionEvent.ACTION_CANCEL -> {
+                removeCallbacks(emptyHold)
+                emptyPress = false
+            }
+        }
+        return super.dispatchTouchEvent(ev)
+    }
+
+    private fun overAppListArrow(x: Float, y: Float): Boolean {
+        if (appListArrow.visibility != VISIBLE) return false
+        val here = IntArray(2)
+        val loc = IntArray(2)
+        getLocationOnScreen(here)
+        appListArrow.getLocationOnScreen(loc)
+        val l = loc[0] - here[0]
+        val t = loc[1] - here[1]
+        return x >= l && x <= l + appListArrow.width && y >= t && y <= t + appListArrow.height
+    }
+
     private fun contains(view: TileView, x: Float, y: Float): Boolean {
         val left = placedLeftOf(view)
         val top = placedTopOf(view) - scrollY + content.translationY
@@ -2759,7 +2911,7 @@ class StartScreenView(
 
     fun applyPalette(p: WP81Palette) {
         palette = p
-        setBackgroundColor(p.background)
+        if (!(pictureBehind && startBackground != null)) setBackgroundColor(p.background)
         forEachTileView { it.applyPalette(p) }
     }
 
@@ -2771,6 +2923,37 @@ class StartScreenView(
      * [focusX] picks which part of a photo wider than the screen is shown, 0 for the left
      * edge through 1 for the right.
      */
+    /**
+     * The picture fixed behind the tiles instead of seen through them: it fills the screen,
+     * stays put while the wall scrolls, shows in the gaps, and the tiles let some through.
+     */
+    var pictureBehind: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            pushBackgroundToTiles()
+        }
+
+    /** Draws the picture centre-cropped to the view, which a ScrollView keeps still. */
+    private inner class FixedPicture(val bitmap: Bitmap) : android.graphics.drawable.Drawable() {
+        private val paint = android.graphics.Paint(android.graphics.Paint.FILTER_BITMAP_FLAG)
+        private val dest = Rect()
+        override fun draw(canvas: android.graphics.Canvas) {
+            val b = bounds
+            val scale = maxOf(b.width() / bitmap.width.toFloat(), b.height() / bitmap.height.toFloat())
+            val w = (bitmap.width * scale).toInt()
+            val h = (bitmap.height * scale).toInt()
+            val left = b.left + ((b.width() - w) * backgroundFocusX).toInt()
+            dest.set(left, b.top + (b.height() - h) / 2, left + w, b.top + (b.height() - h) / 2 + h)
+            canvas.drawBitmap(bitmap, null, dest, paint)
+            canvas.drawColor(android.graphics.Color.argb(BEHIND_DIM, 0, 0, 0))
+        }
+        override fun setAlpha(alpha: Int) {}
+        override fun setColorFilter(cf: android.graphics.ColorFilter?) {}
+        @Deprecated("Deprecated in Java")
+        override fun getOpacity() = android.graphics.PixelFormat.OPAQUE
+    }
+
     fun setStartBackground(bitmap: Bitmap?, focusX: Float) {
         startBackground = bitmap
         backgroundFocusX = focusX.coerceIn(0f, 1f)
@@ -2780,7 +2963,11 @@ class StartScreenView(
 
     private fun pushBackgroundToTiles() {
         val bmp = startBackground
-        if (bmp == null) {
+        val behind = pictureBehind && bmp != null
+        // Behind-mode: the wall's own background is the picture, the tiles are tinted glass.
+        if (behind) background = FixedPicture(bmp!!) else setBackgroundColor(palette.background)
+        forEachTileView { it.fillAlpha = if (behind) BEHIND_TILE_ALPHA else 1f }
+        if (bmp == null || behind) {
             backgroundSrc = null
             backgroundDest = Rect()
             forEachWindow { it.setStartBackground(null, null, EMPTY_RECT) }
@@ -2932,9 +3119,13 @@ class StartScreenView(
         }
     }
 
+    /** Told how far the wall scrolled, for the keys that hide while it does. */
+    var onScrolledBy: ((Int) -> Unit)? = null
+
     override fun onScrollChanged(l: Int, t: Int, oldl: Int, oldt: Int) {
         super.onScrollChanged(l, t, oldl, oldt)
         updateTileOffsets()
+        onScrolledBy?.invoke(t - oldt)
     }
 
     override fun onSizeChanged(w: Int, h: Int, oldW: Int, oldH: Int) {
@@ -3206,6 +3397,14 @@ class StartScreenView(
     }
 
     companion object {
+        /** Tile colour strength over a picture fixed behind the wall. */
+        const val BEHIND_TILE_ALPHA = 0.72f
+
+        /** A light darkening of the picture behind the wall, so white text stays readable. */
+        const val BEHIND_DIM = 60
+
+        /** Widest screen, in dp, that tiles are sized across; wider screens get more columns. */
+        private const val MAX_BASIS_DP = 360f
         private const val DRAG_ELEVATION = 24f
         private const val DRAG_SCALE = 1.06f
         // The arrow under the wall: its disc, and the air kept round it.

@@ -2,15 +2,32 @@ package rocks.gorjan.gokixp
 
 import android.accessibilityservice.AccessibilityService
 import android.content.Intent
+import android.graphics.PixelFormat
 import android.os.Build
+import android.os.Handler
+import android.os.Looper
 import android.util.Log
+import android.view.Gravity
+import android.view.WindowManager
 import android.view.accessibility.AccessibilityEvent
+import android.view.accessibility.AccessibilityWindowInfo
+import android.widget.Toast
+import rocks.gorjan.gokixp.wp81.AppHistory
+import rocks.gorjan.gokixp.wp81.WP81NavBar
+import rocks.gorjan.gokixp.wp81.WP81Palette
+import rocks.gorjan.gokixp.wp81.WP81Settings
 
+/**
+ * The launcher's accessibility service.
+ *
+ * Locks the screen and opens the power menu for the shell, notes which app is on screen for
+ * the task switcher and "previous app", and draws the Windows keys over other apps.
+ */
 class LockScreenAccessibilityService : AccessibilityService() {
 
     companion object {
         private var instance: LockScreenAccessibilityService? = null
-        
+
         fun lockScreen(): Boolean {
             return if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 val result = instance?.performGlobalAction(GLOBAL_ACTION_LOCK_SCREEN) == true
@@ -21,29 +38,215 @@ class LockScreenAccessibilityService : AccessibilityService() {
                 false
             }
         }
-        
+
+        /** Android's power menu (power off, restart, emergency). */
+        fun powerDialog(): Boolean =
+            instance?.performGlobalAction(GLOBAL_ACTION_POWER_DIALOG) == true
+
         fun isServiceEnabled(): Boolean {
             return instance != null
         }
+
+        /** Re-reads the bar's settings (shown, size, style, colours). */
+        fun refreshBar() {
+            instance?.let { it.main.post { it.rebuildBar(); it.updateBar() } }
+        }
+
+        const val ACTION_TASKS = "rocks.gorjan.gokiwp.TASKS"
+        const val ACTION_SEARCH = "rocks.gorjan.gokiwp.SEARCH"
+        const val ACTION_VOICE_ASK = "rocks.gorjan.gokiwp.VOICE_ASK"
     }
+
+    private val main = Handler(Looper.getMainLooper())
+    private var bar: WP81NavBar? = null
+    private var barAdded = false
+    private var foreground: String? = null
+    private var keyboardUp = false
+    private var tucked = false
 
     override fun onServiceConnected() {
         super.onServiceConnected()
         instance = this
         Log.d("AccessibilityService", "LockScreenAccessibilityService connected")
+        rebuildBar()
     }
 
     override fun onUnbind(intent: Intent?): Boolean {
+        removeBar()
         instance = null
         Log.d("AccessibilityService", "LockScreenAccessibilityService disconnected")
         return super.onUnbind(intent)
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
-        // We don't need to handle accessibility events, only use global actions
+        event ?: return
+        when (event.eventType) {
+            AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED -> {
+                val pkg = event.packageName?.toString() ?: return
+                // A keyboard or the shade reports itself too; only real apps change the front.
+                if (pkg == "com.android.systemui" || isKeyboardPackage(pkg)) return
+                // The bar's own window reports itself as this package coming to the front;
+                // only one of this app's activities really is.
+                if (pkg == packageName && event.className?.toString()?.endsWith("Activity") != true) return
+                // A pop-up or toast from another app reports itself too; only trust an event
+                // from the app whose window is actually on top.
+                val top = topApplication()
+                if (top != null && top != pkg) {
+                    refreshFromWindows()
+                    return
+                }
+                foreground = pkg
+                AppHistory.noteForeground(this, pkg)
+                tucked = false
+                updateBar()
+            }
+            AccessibilityEvent.TYPE_WINDOWS_CHANGED -> refreshFromWindows()
+            AccessibilityEvent.TYPE_VIEW_SCROLLED -> {
+                if (Build.VERSION.SDK_INT < Build.VERSION_CODES.P) return
+                val dy = event.scrollDeltaY
+                if (dy > 0) tuck(true) else if (dy < 0) tuck(false)
+            }
+        }
     }
 
     override fun onInterrupt() {
         // Required override, but we don't need to handle interruptions
+    }
+
+    /** The package of the topmost ordinary app window on the main display, if it can be read. */
+    private fun topApplication(): String? = try {
+        windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }
+            .maxByOrNull { it.layer }
+            ?.let { w -> w.root?.packageName?.toString().also { @Suppress("DEPRECATION") w.recycle() } }
+    } catch (e: Exception) {
+        null
+    }
+
+    /** Re-reads what is on top and whether a keyboard is up, and redraws the bar to match. */
+    private fun refreshFromWindows() {
+        val up = try {
+            windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
+        } catch (e: Exception) {
+            false
+        }
+        val top = topApplication()
+        var changed = up != keyboardUp
+        keyboardUp = up
+        if (top != null && top != foreground && !isKeyboardPackage(top) && top != "com.android.systemui") {
+            foreground = top
+            changed = true
+        }
+        if (changed) updateBar()
+    }
+
+    private val keyboards: Set<String> by lazy {
+        try {
+            getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                ?.inputMethodList?.map { it.packageName }?.toSet() ?: emptySet()
+        } catch (e: Exception) {
+            emptySet()
+        }
+    }
+
+    private fun isKeyboardPackage(pkg: String): Boolean = pkg != packageName && pkg in keyboards
+
+    // ------------------------------------------------------------------ the bar
+
+    private fun settings() = WP81Settings(this)
+
+    private fun rebuildBar() {
+        removeBar()
+        val s = settings()
+        val nav = WP81NavBar(this, WP81Palette.from(s))
+        // The same bar as the launcher's: same size setting, same keys, same see-through ground.
+        nav.applyStyle(s.getWP81NavBarSize(), s.getWP81NavBarThin())
+        nav.onBack = { performGlobalAction(GLOBAL_ACTION_BACK) }
+        nav.onBackDoubleTap = { AppHistory.previous(this)?.let { AppHistory.launch(this, it) } }
+        nav.onBackLongPress = { closeForeground() }
+        nav.onStart = { performGlobalAction(GLOBAL_ACTION_HOME) }
+        nav.onStartDoubleTap = { lockScreen() }
+        nav.onStartLongPress = { openLauncher(ACTION_TASKS) }
+        nav.onSearch = { openLauncher(ACTION_SEARCH) }
+        nav.onSearchLongPress = { openLauncher(ACTION_VOICE_ASK) }
+        bar = nav
+    }
+
+    private fun wanted(): Boolean {
+        val pkg = foreground ?: return false
+        return !settings().getWP81HideNavBar() && settings().getWP81NavBarEverywhere() &&
+            pkg != packageName && pkg != "com.android.systemui" && !keyboardUp
+    }
+
+    private fun updateBar() {
+        val nav = bar ?: return
+        val wm = getSystemService(WindowManager::class.java) ?: return
+        if (wanted()) {
+            if (!barAdded) {
+                val height = (settings().getWP81NavBarSize().heightDp * resources.displayMetrics.density).toInt()
+                val lp = WindowManager.LayoutParams(
+                    WindowManager.LayoutParams.MATCH_PARENT, height,
+                    WindowManager.LayoutParams.TYPE_ACCESSIBILITY_OVERLAY,
+                    WindowManager.LayoutParams.FLAG_NOT_FOCUSABLE or
+                        WindowManager.LayoutParams.FLAG_LAYOUT_IN_SCREEN,
+                    PixelFormat.TRANSLUCENT
+                ).apply { gravity = Gravity.BOTTOM }
+                try {
+                    wm.addView(nav, lp)
+                    barAdded = true
+                } catch (e: Exception) {
+                    Log.w("AccessibilityService", "Could not add the bar", e)
+                }
+            }
+            nav.translationY = if (tucked) nav.height.toFloat() else 0f
+        } else {
+            removeBar(keep = true)
+        }
+    }
+
+    private fun removeBar(keep: Boolean = false) {
+        val nav = bar ?: return
+        if (barAdded) {
+            try {
+                getSystemService(WindowManager::class.java)?.removeView(nav)
+            } catch (e: Exception) {
+                // Already gone.
+            }
+            barAdded = false
+        }
+        if (!keep) bar = null
+    }
+
+    private val untuck = Runnable { tuck(false) }
+
+    /** Slides the bar away while the app scrolls down, and back after a pause or on scroll up. */
+    private fun tuck(hide: Boolean) {
+        val nav = bar ?: return
+        if (!barAdded) return
+        main.removeCallbacks(untuck)
+        if (hide) main.postDelayed(untuck, 1800L)
+        if (tucked == hide) return
+        tucked = hide
+        nav.animate().translationY(if (hide) nav.height.toFloat() else 0f)
+            .setDuration(if (hide) 200L else 160L).start()
+    }
+
+    private fun closeForeground() {
+        val pkg = AppHistory.current ?: return
+        val label = try {
+            packageManager.getApplicationLabel(packageManager.getApplicationInfo(pkg, 0))
+        } catch (e: Exception) {
+            pkg
+        }
+        performGlobalAction(GLOBAL_ACTION_HOME)
+        // Once it is in the background its processes may be ended.
+        main.postDelayed({
+            AppHistory.close(this, pkg)
+            Toast.makeText(this, "$label sent to the background", Toast.LENGTH_SHORT).show()
+        }, 700L)
+    }
+
+    private fun openLauncher(action: String) {
+        startActivity(Intent(this, MainActivity::class.java).setAction(action)
+            .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
     }
 }

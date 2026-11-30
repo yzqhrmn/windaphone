@@ -59,6 +59,45 @@ class WP81IconPicker(
     private val packCommand = TextView(context)
     private val grid = RecyclerView(context)
     private val choices = mutableListOf<Choice>()
+
+    /** Everything loaded, of which [choices] is what matches the search. */
+    private val allChoices = mutableListOf<Choice>()
+    private var query = ""
+
+    /** Filters the icons by name as it is typed: "whatsapp", "phone", "music"... */
+    private val searchField = android.widget.EditText(context).apply {
+        hint = "search icons"
+        isSingleLine = true
+        textSize = 16f
+        typeface = ResourcesCompat.getFont(context, R.font.segoeui_regular)
+        imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+        addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(e: android.text.Editable?) {
+                query = e?.toString()?.trim()?.lowercase().orEmpty()
+                applyFilter()
+            }
+        })
+    }
+
+    /** An icon's searchable name: "appbar.social.whatsapp.svg" reads "social whatsapp". */
+    private fun nameOf(c: Choice) = c.path.substringAfterLast('/')
+        .removePrefix("appbar.").substringBeforeLast('.').replace('.', ' ').replace('_', ' ')
+        .lowercase()
+
+    private fun matches(c: Choice): Boolean {
+        if (query.isEmpty()) return true
+        val name = nameOf(c)
+        return query.split(' ').filter { it.isNotEmpty() }.all { name.contains(it) }
+    }
+
+    private fun applyFilter() {
+        choices.clear()
+        choices.addAll(allChoices.filter { matches(it) })
+        adapter.notifyDataSetChanged()
+        grid.scrollToPosition(0)
+    }
     private val adapter = Adapter()
 
     init {
@@ -120,6 +159,9 @@ class WP81IconPicker(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
             addView(commands, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            addView(searchField, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+                .apply { setMargins(dp(22), 0, dp(22), dp(10)) })
             addView(grid, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
         }
@@ -132,6 +174,9 @@ class WP81IconPicker(
         heading.text = forLabel.lowercase().ifEmpty { "choose icon" }
         setIconPackShowing(false)
         choices.clear()
+        allChoices.clear()
+        query = ""
+        searchField.setText("")
         adapter.notifyDataSetChanged()
         visibility = VISIBLE
         alpha = 0f
@@ -140,6 +185,10 @@ class WP81IconPicker(
 
     fun dismiss() {
         visibility = GONE
+        // The search may have the keyboard up; it goes with the page.
+        searchField.clearFocus()
+        context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+            ?.hideSoftInputFromWindow(searchField.windowToken, 0)
     }
 
     fun isShowing(): Boolean = visibility == VISIBLE
@@ -170,6 +219,7 @@ class WP81IconPicker(
      */
     fun clearChoices() {
         choices.clear()
+        allChoices.clear()
         adapter.notifyDataSetChanged()
         grid.scrollToPosition(0)
     }
@@ -177,13 +227,17 @@ class WP81IconPicker(
     /** Appends a decoded batch. Called repeatedly as the host works through the set. */
     fun addChoices(batch: List<Choice>) {
         if (batch.isEmpty()) return
+        allChoices.addAll(batch)
+        val shown = batch.filter { matches(it) }
+        if (shown.isEmpty()) return
         val start = choices.size
-        choices.addAll(batch)
-        adapter.notifyItemRangeInserted(start, batch.size)
+        choices.addAll(shown)
+        adapter.notifyItemRangeInserted(start, shown.size)
     }
 
     fun applyPalette(p: WP81Palette) {
         palette = p
+        p.applyToField(searchField)
         setBackgroundColor(p.background)
         heading.setTextColor(p.foreground)
         for (command in listOf(resetCommand, browseCommand, packCommand)) {

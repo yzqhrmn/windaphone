@@ -45,6 +45,19 @@ abstract class MetroIndexList<T>(
     protected var palette: WP81Palette
 ) : FrameLayout(context) {
 
+    /** Told how far the list scrolled, for the keys that hide while it does. */
+    var onScrolledBy: ((Int) -> Unit)? = null
+
+    /** Room under the last row for keys floating over the list (auto-hide). */
+    private var bottomClearance = 0
+
+    fun setBottomClearance(px: Int) {
+        if (bottomClearance == px) return
+        bottomClearance = px
+        list.clipToPadding = false
+        list.setPadding(list.paddingLeft, list.paddingTop, list.paddingRight, px)
+    }
+
     // ---------------------------------------------------------------- what a list says
 
     /** Which letter an item is filed under. Anything outside a-z belongs under '#'. */
@@ -173,6 +186,7 @@ abstract class MetroIndexList<T>(
     private sealed class Row {
         data class Header(val letter: Char) : Row()
         data class Item(val index: Int) : Row()
+        object Footer : Row()
     }
 
     /** A row's height, in the header's terms: the square with air above and below it. */
@@ -202,6 +216,7 @@ abstract class MetroIndexList<T>(
         list.addOnScrollListener(object : RecyclerView.OnScrollListener() {
             override fun onScrolled(recycler: RecyclerView, dx: Int, dy: Int) {
                 updateStickyLetter()
+                onScrolledBy?.invoke(dy)
             }
         })
         // The rows are re-laid-out by more than scrolling: rebuilt on a refresh, spread out
@@ -424,6 +439,7 @@ abstract class MetroIndexList<T>(
                 if (typed == query) return
                 query = typed
                 rebuildRows()
+                updateSearchExtras()
                 // For a list that can answer with more than it is holding. The rows above
                 // are everything already here, drawn at once; anything that has to be
                 // fetched arrives later and is handed back through setItems.
@@ -448,6 +464,38 @@ abstract class MetroIndexList<T>(
 
     /** What is in the search field, for whoever asked and is answering late. */
     fun searchText(): String = query
+
+    // ---------------------------------------------------------------- search extras
+
+    /** Extra rows (web search, AI apps) shown with the results while a query is typed. */
+    private var searchExtras: View? = null
+
+    /** Called whenever the query or search state changes, so the extras can relabel. */
+    protected open fun onSearchExtrasUpdate(query: String) {}
+
+    /** Whether the extras sit above the results, or as the last row under them. */
+    private var extrasAtTop = false
+
+    /** Puts [view] above ([atTop]) or below the results while searching. */
+    protected fun setSearchExtras(view: View?, atTop: Boolean) {
+        searchExtras?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        searchExtras = view
+        extrasAtTop = atTop
+        if (view == null) return
+        if (atTop) {
+            column.addView(view, 0, LinearLayout.LayoutParams(
+                LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        }
+        updateSearchExtras()
+        rebuildRows()
+    }
+
+    private fun updateSearchExtras() {
+        val view = searchExtras ?: return
+        val show = searching && query.isNotBlank()
+        if (show) onSearchExtrasUpdate(query.trim())
+        if (extrasAtTop) view.visibility = if (show) VISIBLE else GONE
+    }
 
     /** What the list is showing, in order, for whoever asked the keyboard's search key. */
     fun matched(): List<T> =
@@ -504,6 +552,7 @@ abstract class MetroIndexList<T>(
             searchBox.alpha = 1f
             searchBox.translationY = 0f
         }
+        updateSearchExtras()
 
         if (showKeyboard) showSearchKeyboard()
     }
@@ -524,6 +573,7 @@ abstract class MetroIndexList<T>(
         if (!searching && query.isEmpty()) return
         searching = false
         onSearchChanged?.invoke(false)
+        searchExtras?.visibility = GONE
         val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE)
             as? android.view.inputmethod.InputMethodManager
         // Hidden from the field's own token: by the time this runs focus may already have
@@ -663,7 +713,7 @@ abstract class MetroIndexList<T>(
     private fun searchingInset(): Int = if (hasSearchRing) dp(edgeDp) else dp(railDp)
 
     private fun setInsets(left: Int, top: Int) {
-        list.setPadding(left, 0, 0, 0)
+        list.setPadding(left, 0, 0, bottomClearance)
         column.setPadding(0, top, 0, 0)
         updateStickyLetter()
     }
@@ -719,6 +769,11 @@ abstract class MetroIndexList<T>(
         } else {
             for ((index, item) in items.withIndex()) {
                 if (matches(item, needle)) rows.add(Row.Item(index))
+            }
+            // The web/AI rows as the last row of the results, so they sit right under
+            // the apps instead of at the foot of the screen behind the keyboard.
+            if (searchExtras != null && !extrasAtTop && needle.isNotEmpty()) {
+                rows.add(Row.Footer)
             }
         }
         jumpList.setAvailableLetters(
@@ -833,7 +888,11 @@ abstract class MetroIndexList<T>(
     private inner class Adapter : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
 
         override fun getItemViewType(position: Int) =
-            if (rows[position] is Row.Header) TYPE_HEADER else TYPE_ITEM
+            when (rows[position]) {
+                is Row.Header -> TYPE_HEADER
+                Row.Footer -> TYPE_FOOTER
+                else -> TYPE_ITEM
+            }
 
         override fun getItemCount() = rows.size
 
@@ -841,7 +900,14 @@ abstract class MetroIndexList<T>(
             parent: ViewGroup,
             viewType: Int
         ): RecyclerView.ViewHolder =
-            if (viewType == TYPE_HEADER) HeaderHolder(context) else Wrapper(createHolder())
+            when (viewType) {
+                TYPE_HEADER -> HeaderHolder(context)
+                TYPE_FOOTER -> FooterHolder(FrameLayout(context).apply {
+                    layoutParams = RecyclerView.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
+                })
+                else -> Wrapper(createHolder())
+            }
 
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
             when (val row = rows[position]) {
@@ -849,9 +915,24 @@ abstract class MetroIndexList<T>(
                 is Row.Item -> items.getOrNull(row.index)?.let {
                     (holder as MetroIndexList<T>.Wrapper).holder.bind(it)
                 }
+                Row.Footer -> {
+                    val host = holder.itemView as FrameLayout
+                    val panel = searchExtras ?: return
+                    if (panel.parent !== host) {
+                        (panel.parent as? ViewGroup)?.removeView(panel)
+                        host.removeAllViews()
+                        host.addView(panel, FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                    }
+                    // The list's own left padding is the rail's; the panel pads itself.
+                    host.translationX = -list.paddingLeft.toFloat()
+                    panel.visibility = VISIBLE
+                }
             }
         }
     }
+
+    private inner class FooterHolder(view: View) : RecyclerView.ViewHolder(view)
 
     /** Carries a subclass's holder into the RecyclerView's own. */
     private inner class Wrapper(val holder: ItemHolder) :
@@ -938,6 +1019,7 @@ abstract class MetroIndexList<T>(
     companion object {
         private const val TYPE_HEADER = 0
         private const val TYPE_ITEM = 1
+        private const val TYPE_FOOTER = 2
 
         // --- the rail ------------------------------------------------------------------
         // The ring's own column, kept clear the whole way down the page so it reads as

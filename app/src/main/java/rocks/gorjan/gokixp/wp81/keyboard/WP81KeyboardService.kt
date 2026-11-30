@@ -234,6 +234,13 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
                 KeyboardLanguages.applyToSystem(this, themeManager)
                 applySettings()
             }
+            // The shape and size per screen (full / compact / split, width, gap, height):
+            // applied as the slider moves, so the change is seen on the keyboard at once.
+            else -> if (key != null && (key.startsWith("wp81_kb_folded_") ||
+                    key.startsWith("wp81_kb_unfolded_"))) {
+                applySettings()
+                host?.requestLayout()
+            }
         }
     }
 
@@ -250,7 +257,22 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
         keyboard?.holdMillis = themeManager.getWP81KeyboardHoldMs().toLong()
         keyboard?.shortBottomRow = themeManager.getWP81KeyboardShortBottomRow()
         keyboard?.numberRow = themeManager.getWP81KeyboardNumberRow()
-        keyboard?.keyHeightScale = themeManager.getWP81KeyboardKeyHeight() / 100f
+        // Folded and unfolded screens each have their own shape and key height.
+        val unfolded = isUnfolded()
+        android.util.Log.d("WP81KbShape", "apply unfolded=$unfolded width=${keyboard?.width} " +
+            "shape=${themeManager.getWP81KbShape(unfolded)} h=${themeManager.getWP81KbKeyHeightFor(unfolded)}")
+        keyboard?.keyHeightScale = themeManager.getWP81KbKeyHeightFor(unfolded) / 100f
+        keyboard?.let { kb ->
+            kb.shape = when (themeManager.getWP81KbShape(unfolded)) {
+                "compact" -> KeyboardView.Shape.COMPACT
+                "split" -> KeyboardView.Shape.SPLIT
+                else -> KeyboardView.Shape.FULL
+            }
+            kb.compactWidth = themeManager.getWP81KbCompactWidth(unfolded) / 100f
+            kb.splitGap = themeManager.getWP81KbSplitGap(unfolded) / 100f
+            kb.compactAlign = themeManager.getWP81KbCompactAlign(unfolded)
+            kb.onCompactAlignChanged = { themeManager.setWP81KbCompactAlign(unfolded, it) }
+        }
         keyboard?.keyPreview = themeManager.getWP81KeyboardKeyPreview()
         keyboard?.joystick = themeManager.getWP81KeyboardJoystick()
         keyboard?.slideKeys = themeManager.getWP81KeyboardSlideKeys()
@@ -292,7 +314,49 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
     /** Listens for the launcher's accent and background. See [KeyboardAppearance]. */
     private var appearanceWatch: BroadcastReceiver? = null
 
+    /**
+     * Whether the keyboard is on the big inner screen. Measured from the window it is in:
+     * the service's own configuration can still describe the cover screen after unfolding.
+     */
+    private fun isUnfolded(): Boolean {
+        val density = resources.displayMetrics.density
+        val width = keyboard?.width?.takeIf { it > 0 } ?: try {
+            val b = getSystemService(android.view.WindowManager::class.java).currentWindowMetrics.bounds
+            minOf(b.width(), b.height())
+        } catch (e: Exception) {
+            resources.displayMetrics.widthPixels
+        }
+        return width / density >= UNFOLDED_MIN_DP
+    }
+
+    /** Turns on the keyboard's resize mode: drag its edges, tap the middle when done. */
+    fun startResize() {
+        val kb = keyboard ?: return
+        val unfolded = isUnfolded()
+        kb.onResizeHeight = { scale ->
+            val pct = ((scale * 100).toInt() / 5 * 5)
+                .coerceIn(WP81Settings.WP81_KB_KEY_HEIGHT_MIN, WP81Settings.WP81_KB_KEY_HEIGHT_MAX)
+            if (pct != themeManager.getWP81KbKeyHeightFor(unfolded)) themeManager.setWP81KbKeyHeightFor(unfolded, pct)
+        }
+        kb.onResizeWidth = { share ->
+            val pct = (share * 100).toInt().coerceIn(40, 100)
+            if (pct >= 98) {
+                if (themeManager.getWP81KbShape(unfolded) != "full") themeManager.setWP81KbShape(unfolded, "full")
+            } else {
+                if (themeManager.getWP81KbShape(unfolded) != "compact") themeManager.setWP81KbShape(unfolded, "compact")
+                if (pct != themeManager.getWP81KbCompactWidth(unfolded)) themeManager.setWP81KbCompactWidth(unfolded, pct.coerceAtMost(95))
+            }
+        }
+        kb.onResizeGap = { share ->
+            val pct = (share * 100).toInt().coerceIn(5, 50)
+            if (pct != themeManager.getWP81KbSplitGap(unfolded)) themeManager.setWP81KbSplitGap(unfolded, pct)
+        }
+        kb.onResizeDone = { kb.resizing = false }
+        kb.resizing = true
+    }
+
     override fun onCreate() {
+        active = this
         super.onCreate()
         themeManager = WP81Settings(this)
         // Before the first setting is read, and only ever from here: this is the keyboard's
@@ -328,6 +392,7 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
      * to see it is to have the keyboard torn down and rebuilt a few hundred times.
      */
     override fun onDestroy() {
+        if (active === this) active = null
         KeyboardAppearance.stopWatching(this, appearanceWatch)
         appearanceWatch = null
         prefs.unregisterOnSharedPreferenceChangeListener(prefsWatcher)
@@ -338,6 +403,8 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
         palette = KeyboardAppearance.keyboardPalette(themeManager)
         val view = KeyboardHost(this, palette)
         view.keyboard.listener = this
+        // Folding or unfolding changes the width: apply that screen's shape and size.
+        view.keyboard.onWidthChanged = { applySettings() }
         // Whatever was last in use, unless it has since been turned off in the settings.
         if (KeyboardLanguages.enabled(themeManager).none { it.id == language.id }) {
             language = KeyboardLanguages.enabled(themeManager).first()
@@ -517,6 +584,14 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
         }
         val popup = clipboardHistory ?: ClipboardPopup(this, palette).also {
             it.onPicked = { clip -> paste(clip) }
+            // Pinned, deleted or cleared: show the list again as it now is, or close it.
+            it.onChanged = {
+                val now = ClipboardStore.history(this)
+                val bar = host
+                if (now.isEmpty() || bar == null) it.dismiss()
+                else it.show(bar.bar, now, bar.keyboard.unitWidth(), bar.keyboard.height)
+                refreshCandidates()
+            }
             clipboardHistory = it
         }
         popup.applyPalette(palette)
@@ -979,6 +1054,7 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
             when (held) {
                 Action.EMOJI -> showEmoji()
                 Action.SETTINGS -> showSettings()
+                Action.RESIZE -> startResize()
                 else -> Unit
             }
             return
@@ -1072,7 +1148,7 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
             // Both of these are holds rather than taps - they are reached through
             // Key.holdAction above - so a plain press on the key that carries them does
             // whatever that key normally does and never lands here.
-            Action.SETTINGS -> Unit
+            Action.SETTINGS, Action.RESIZE -> Unit
             // And this one is on no layout at all: it is the emoji panel's own key, answered
             // by the panel. Listed so that adding a key here is a compile error rather than a
             // key that silently does nothing.
@@ -1623,8 +1699,10 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
             // has usually just asked for a capital, so without this the one place the bar is
             // most useful is the one place it inserts something visibly wrong.
             val text = when (shiftState) {
-                ShiftState.LOCKED -> word.uppercase()
-                ShiftState.ONCE -> word.replaceFirstChar { it.uppercase() }
+                ShiftState.LOCKED ->
+                    TurkicCase.upper(word, keyboard?.currentLayout()?.language)
+                ShiftState.ONCE ->
+                    TurkicCase.capitalize(word, keyboard?.currentLayout()?.language)
                 ShiftState.OFF -> word
             }
             // A one-shot shift is spent by the word it capitalised, exactly as a letter key
@@ -2350,6 +2428,19 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
     private fun startListening(listener: VoiceInput.Listener) {
         val code = language.language
 
+        // Whisper for English, Azerbaijani and Russian. Until its model has arrived, the
+        // download runs in the background and the engines below dictate meanwhile.
+        val whisperSize = WhisperModels.Size.of(themeManager.getWP81KeyboardWhisperModel())
+        if (whisperSize != null && code in WhisperModels.LANGUAGES && WhisperNative.available) {
+            if (whisperModels.isDownloaded(whisperSize)) {
+                val engine = whisperEngineFor(code, whisperSize)
+                engine.start(listener)
+                settleVoiceButton(engine)
+                return
+            }
+            fetchWhisperModel(whisperSize)
+        }
+
         if (offlineVoice && voskModels.supports(code)) {
             if (voskModels.isDownloaded(code)) {
                 val engine = engineFor(code, offline = true)
@@ -2396,6 +2487,35 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
                 val engine = engineFor(code, offline = true)
                 engine.start(listener)
                 settleVoiceButton(engine)
+            }
+        )
+    }
+
+    private val whisperModels by lazy { WhisperModels(this) }
+
+    private fun whisperEngineFor(code: String, size: WhisperModels.Size): VoiceInput {
+        val wanted = "whisper:$code:${size.id}"
+        voice?.let { if (voiceFor == wanted) return it }
+        voice?.destroy()
+        val engine = WhisperVoiceInput(whisperModels.file(size), code) { status ->
+            host?.bar?.setMessage(status)
+        }
+        voice = engine
+        voiceFor = wanted
+        return engine
+    }
+
+    /** Downloads the chosen Whisper model in the background, with progress on the bar. */
+    private fun fetchWhisperModel(size: WhisperModels.Size) {
+        if (whisperModels.isBusy) return
+        whisperModels.deleteOthers(size)
+        whisperModels.fetch(
+            size,
+            onProgress = { percent ->
+                host?.bar?.setMessage("downloading whisper ${size.id} $percent%")
+            },
+            onDone = { error ->
+                host?.bar?.setMessage(error ?: "whisper ready - tap the mic again")
             }
         )
     }
@@ -2837,6 +2957,38 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
         val allowed = KeyboardLanguages.enabled(themeManager)
         val fromSystem = Layouts.forLanguageTag(tag)
         val next = if (allowed.any { it.id == fromSystem.id }) fromSystem else allowed.first()
+        becomeLanguage(next)
+    }
+
+    /** Cycles through the enabled languages, from a flick on the space bar. */
+    override fun onSpaceFlick(view: KeyView, direction: Int) {
+        val allowed = KeyboardLanguages.enabled(themeManager)
+        if (allowed.size < 2) {
+            host?.bar?.setMessage("add a second language in keyboard settings")
+            return
+        }
+        val at = allowed.indexOfFirst { it.id == language.id }.coerceAtLeast(0)
+        val next = allowed[(at + direction + allowed.size) % allowed.size]
+        // Tell the system too, or the next showing reads the old subtype and switches back.
+        try {
+            val imm = getSystemService(InputMethodManager::class.java)
+            val self = imm?.inputMethodList?.firstOrNull { it.packageName == packageName }
+            val subtype = self?.let { info ->
+                (0 until info.subtypeCount).map { info.getSubtypeAt(it) }.firstOrNull {
+                    @Suppress("DEPRECATION")
+                    val tag = it.languageTag.ifEmpty { it.locale }
+                    Layouts.forLanguageTag(tag).id == next.id
+                }
+            }
+            if (self != null && subtype != null) switchInputMethod(self.id, subtype)
+        } catch (e: Exception) {
+            // The local switch below still happens.
+        }
+        becomeLanguage(next)
+    }
+
+    /** Lays the keyboard out as [next]. */
+    private fun becomeLanguage(next: KeyboardLayout) {
         if (next.id == language.id) return
         language = next
         // The space bar names the language, so it changes here too - including when the
@@ -2848,6 +3000,8 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
         // Only redraw if letters are what is on screen. Switching language underneath the
         // symbol page would throw away the page the user is looking at.
         if (keyboard?.currentLayout()?.language?.isNotEmpty() == true) showLetters()
+        // The strip still holds the old language's words until it is asked again.
+        refreshCandidates()
     }
 
     private fun currentSubtype(): InputMethodSubtype? = try {
@@ -2861,6 +3015,10 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
      * device-local file this names, and one name shared beats two spellings of it.
      */
     internal companion object {
+        /** The running keyboard, for the settings page's "resize on the keyboard". */
+        @Volatile
+        var active: WP81KeyboardService? = null
+
         /**
          * How long the microphone shows a turning ring before it goes the accent.
          *
@@ -2989,5 +3147,8 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
         const val OPENING = "([{\u201c\u2018"
 
         const val DOUBLE_SPACE_MS = 900L
+
+        /** Narrowest side, in dp, at which the screen counts as the unfolded one. */
+        const val UNFOLDED_MIN_DP = 600
     }
 }

@@ -270,6 +270,29 @@ class WP81ActionCenter(
 
     private val touchSlop = ViewConfiguration.get(context).scaledTouchSlop
 
+    // Quick toggles, header buttons and sliders: declared ahead of init, which builds them.
+    private val prefs = context.getSharedPreferences(
+        rocks.gorjan.gokixp.MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+    private val togglesGrid = ToggleGrid(context)
+    // The edit bar's parts; see buildEditBar. Ahead of init, which builds it.
+    private val editBar = LinearLayout(context)
+    private val editDone = TextView(context)
+    private val editLabels = TextView(context)
+    private val editHint = TextView(context)
+
+    private val togglesMore = TextView(context)
+    private var togglesExpanded = false
+    private var iconOnlyShown = false
+    private var togglesExpandedRead = false
+    private var editingToggles = false
+        set(value) { field = value; layoutToggles() }
+    var onScreenRecord: (() -> Unit)? = null
+    var screenRecording: () -> Boolean = { false }
+    private val headerIcons = mutableListOf<ImageView>()
+    private val brightnessSlider = MetroSlider(context)
+    private val volumeSlider = MetroSlider(context)
+    private val sliderIcons = mutableListOf<ImageView>()
+
     init {
         visibility = GONE
         // The panel is opaque and covers the shell, so nothing behind it should be
@@ -277,17 +300,21 @@ class WP81ActionCenter(
         isClickable = true
 
         quickActions = buildQuickActions()
+        layoutToggles()
+        // Things below the toggles glide to their new place when the grid grows or shrinks.
+        panel.layoutTransition = android.animation.LayoutTransition().apply {
+            enableTransitionType(android.animation.LayoutTransition.CHANGING)
+            setDuration(TOGGLE_IN_MS)
+        }
         miniPlayer = MiniPlayer()
-        // Between the strip of tiles and the two commands, which is where the phone put
-        // the music: under the switches, above everything that is a list, with a little
-        // air above it so it reads as its own thing rather than a fifth quick action.
         panel.addView(miniPlayer.view, wide().apply { topMargin = dp(5) })
-        buildCommands()
 
         scroll.addView(list, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
         panel.addView(scroll, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        // The two commands sit at the foot of the panel, under the notifications.
+        buildCommands()
 
         buildGrabber()
 
@@ -313,10 +340,14 @@ class WP81ActionCenter(
      * somewhere else while it is looking at them.
      */
     private inner class QuickAction(
+        val id: String,
         label: String,
         asset: String,
         private val state: () -> Boolean,
-        private val press: () -> Unit
+        private val press: () -> Unit,
+        /** A caption that follows the state, for sound mode's sound / vibrate / mute. */
+        private val dynamicLabel: (() -> String)? = null,
+        private val dynamicAsset: (() -> String)? = null,
     ) {
         private val icon = ImageView(context)
         private val caption = TextView(context)
@@ -327,6 +358,23 @@ class WP81ActionCenter(
         }
 
         private var on = false
+        private var shownAsset = asset
+        private val spacer = Space(context)
+
+        /** Icon alone, centred and larger, with no caption under it. */
+        fun setIconOnly(iconOnly: Boolean) {
+            caption.visibility = if (iconOnly) GONE else VISIBLE
+            spacer.visibility = if (iconOnly) GONE else VISIBLE
+            view.gravity = if (iconOnly) Gravity.CENTER else Gravity.NO_GRAVITY
+            val size = dp(if (iconOnly) ICON_ONLY_DP else 28)
+            icon.layoutParams = (icon.layoutParams as LinearLayout.LayoutParams).apply {
+                width = size
+                height = size
+            }
+            view.setPadding(
+                if (iconOnly) 0 else dp(10), if (iconOnly) 0 else dp(9),
+                if (iconOnly) 0 else dp(8), if (iconOnly) 0 else dp(7))
+        }
 
         init {
             icon.setImageDrawable(SvgIcon.fromAsset(context, asset))
@@ -334,15 +382,15 @@ class WP81ActionCenter(
             caption.text = label
             caption.textSize = QUICK_LABEL_SP
             caption.typeface = font(R.font.segoeui_bold)
-            caption.maxLines = 1
+            // Two lines, so "flight mode" and "screen record" are read rather than cut.
+            caption.maxLines = 2
+            caption.setLineSpacing(0f, 0.9f)
             caption.ellipsize = TextUtils.TruncateAt.END
             caption.isAllCaps = true
             caption.includeFontPadding = false
 
             view.addView(icon, LinearLayout.LayoutParams(dp(28), dp(28)))
-            // The word sits on the bottom edge whatever the icon's height, which is what
-            // keeps the four captions on one line across the row.
-            view.addView(Space(context), LinearLayout.LayoutParams(
+            view.addView(spacer, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
             view.addView(caption, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
@@ -350,27 +398,84 @@ class WP81ActionCenter(
             TiltEffect.apply(view)
             view.setOnClickListener {
                 Haptics.tap(view)
-                press()
-                // Not repainted here: nothing this press does has happened yet - a panel
-                // is opening, or a permission is being asked for - and painting the tile
-                // as though it had would be the one lie a status light must not tell.
-                // The tick that runs while the panel is down settles it.
+                if (editingToggles) {
+                    toggleHidden(id)
+                } else {
+                    press()
+                    // Most read back their new state at once; some (the torch) a moment later.
+                    view.postDelayed({ refresh() }, 300)
+                }
+            }
+            // In edit mode: hold to pick the toggle up, drag, and drop it on another one to
+            // take its place.
+            view.setOnLongClickListener {
+                if (!editingToggles) return@setOnLongClickListener false
+                Haptics.tap(view)
+                view.startDragAndDrop(
+                    android.content.ClipData.newPlainText("toggle", id),
+                    View.DragShadowBuilder(view), id, 0)
+                view.alpha = 0.3f
+                true
+            }
+            view.setOnDragListener { v, event ->
+                val dragged = event.localState as? String
+                when (event.action) {
+                    android.view.DragEvent.ACTION_DRAG_STARTED -> dragged != null
+                    android.view.DragEvent.ACTION_DRAG_ENTERED -> {
+                        if (dragged != id) v.animate().scaleX(0.88f).scaleY(0.88f).setDuration(120).start()
+                        true
+                    }
+                    android.view.DragEvent.ACTION_DRAG_EXITED -> {
+                        v.animate().scaleX(1f).scaleY(1f).setDuration(120).start()
+                        true
+                    }
+                    android.view.DragEvent.ACTION_DROP -> {
+                        v.scaleX = 1f; v.scaleY = 1f
+                        // After the drag is over: rebuilding the grid while Android is still
+                        // handing out drag events crashes it.
+                        if (dragged != null && dragged != id) v.post { moveTo(dragged, id) }
+                        true
+                    }
+                    android.view.DragEvent.ACTION_DRAG_ENDED -> {
+                        v.scaleX = 1f; v.scaleY = 1f
+                        if (dragged == id) v.post { layoutToggles() }
+                        true
+                    }
+                    else -> true
+                }
             }
         }
 
-        /** Re-reads the setting behind the tile and repaints if it has moved. */
         fun refresh(force: Boolean = false) {
             val now = try {
                 state()
             } catch (e: Exception) {
-                // Reading a radio's state can be refused rather than answered - bluetooth
-                // wants a runtime permission for it - and a tile that cannot see is drawn
-                // as off rather than crashing the panel it sits on.
                 false
             }
-            if (!force && now == on) return
+            var repaint = force || now != on
+            dynamicLabel?.let { caption.text = it() }
+            dynamicAsset?.let { a ->
+                val wanted = a()
+                if (wanted != shownAsset) {
+                    shownAsset = wanted
+                    icon.setImageDrawable(SvgIcon.fromAsset(context, wanted))
+                    repaint = true
+                }
+            }
+            if (!repaint) return
+            val was = on
             on = now
-            view.setBackgroundColor(if (on) palette.accent else palette.chrome)
+            val to = if (on) palette.accent else palette.chrome
+            if (!force && was != now && open) {
+                val from = if (was) palette.accent else palette.chrome
+                android.animation.ValueAnimator.ofArgb(from, to).apply {
+                    duration = 200
+                    addUpdateListener { view.setBackgroundColor(it.animatedValue as Int) }
+                    start()
+                }
+            } else {
+                view.setBackgroundColor(to)
+            }
             val ink = if (on) palette.onAccent() else palette.onChrome
             icon.setColorFilter(ink)
             caption.setTextColor(ink)
@@ -378,17 +483,19 @@ class WP81ActionCenter(
     }
 
     private fun buildQuickActions(): List<QuickAction> {
-        val actions = listOf(
+        val pm = context.packageManager
+        fun installed(pkg: String) = try { pm.getPackageInfo(pkg, 0); true } catch (e: Exception) { false }
+        fun launch(pkg: String) { pm.getLaunchIntentForPackage(pkg)?.let { start(it) } }
+        val actions = listOfNotNull(
             QuickAction(
-                "wi-fi", "$ICONS/appbar.connection.wifi.variant.svg",
+                "wifi", "wi-fi", "$ICONS/appbar.connection.wifi.variant.svg",
                 state = { wifiOn() },
                 // Settings.Panel is the inline sheet the platform offers in place of the
-                // toggle it took away: it comes up over the launcher rather than leaving
-                // it, which is as close to a quick action as an app can now get.
+                // toggle it took away: it comes up over the launcher rather than leaving it.
                 press = { start(Intent(Settings.Panel.ACTION_WIFI)) }
             ),
             QuickAction(
-                "bluetooth", "$ICONS/appbar.connection.bluetooth.svg",
+                "bluetooth", "bluetooth", "$ICONS/appbar.connection.bluetooth.svg",
                 state = { bluetoothOn() },
                 press = {
                     // Turning it on is a request the platform will put to the user;
@@ -400,29 +507,320 @@ class WP81ActionCenter(
                 }
             ),
             QuickAction(
-                "flight mode", "$ICONS/appbar.plane.svg",
+                "data", "mobile data", "$ICONS/appbar.arrow.up.down.svg",
+                state = { QuickToggles.mobileDataOn(context) },
+                press = { start(Intent(Settings.Panel.ACTION_INTERNET_CONNECTIVITY)) }
+            ),
+            QuickAction(
+                "flight", "flight mode", "$ICONS/appbar.plane.svg",
                 state = { airplaneOn() },
                 press = { start(Intent(Settings.ACTION_AIRPLANE_MODE_SETTINGS)) }
             ),
             QuickAction(
-                "camera", "$ICONS/appbar.camera.svg",
-                // A command rather than a switch, so it is never lit: there is nothing for
-                // it to be the state of. The phone's own camera quick action was the same -
-                // a way to the camera from a screen you had already pulled down.
+                "location", "location", "$ICONS/appbar.location.checkin.svg",
+                state = { QuickToggles.locationOn(context) },
+                press = { start(Intent(Settings.ACTION_LOCATION_SOURCE_SETTINGS)) }
+            ),
+            QuickAction(
+                "rotate", "auto rotate", "$ICONS/appbar.transform.rotate.clockwise.svg",
+                state = { QuickToggles.autoRotateOn(context) },
+                press = { QuickToggles.toggleAutoRotate(context) { start(it) } }
+            ),
+            QuickAction(
+                "torch", "flashlight", "$ICONS/appbar.lightbulb.svg",
+                state = { QuickToggles.torchOn },
+                press = { QuickToggles.toggleTorch(context) }
+            ),
+            QuickAction(
+                "hotspot", "hotspot", "$ICONS/appbar.connection.wifi.svg",
+                state = { QuickToggles.hotspotOn(context) },
+                press = { start(QuickToggles.hotspotIntent(context)) }
+            ),
+            QuickAction(
+                "sound", "sound", "$ICONS/appbar.sound.2.svg",
+                state = {
+                    QuickToggles.ringerMode(context) != android.media.AudioManager.RINGER_MODE_NORMAL
+                },
+                press = { QuickToggles.cycleRinger(context) },
+                dynamicLabel = { QuickToggles.ringerLabel(context) },
+                dynamicAsset = {
+                    when (QuickToggles.ringerMode(context)) {
+                        android.media.AudioManager.RINGER_MODE_NORMAL -> "$ICONS/appbar.sound.2.svg"
+                        android.media.AudioManager.RINGER_MODE_VIBRATE -> "$ICONS/appbar.sound.0.svg"
+                        else -> "$ICONS/appbar.sound.mute.svg"
+                    }
+                }
+            ),
+            QuickAction(
+                "record", "screen record", "$ICONS/appbar.timer.record.svg",
+                state = { screenRecording() },
+                press = { close(); onScreenRecord?.invoke() }
+            ),
+            QuickAction(
+                "camera", "camera", "$ICONS/appbar.camera.svg",
+                // A command rather than a switch, so it is never lit.
                 state = { false },
                 press = {
                     start(Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))
                 }
-            )
+            ),
+            QuickAction(
+                "qr", "scan qr", "$ICONS/appbar.qr.svg",
+                // The phone's camera reads codes in its ordinary photo mode.
+                state = { false },
+                press = {
+                    start(Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA))
+                }
+            ),
+            QuickAction(
+                "securefolder", "secure folder", "$ICONS/appbar.folder.lock.svg",
+                state = { false },
+                press = { launch("com.samsung.knox.securefolder") }
+            ).takeIf { installed("com.samsung.knox.securefolder") },
+            QuickAction(
+                "quickshare", "quick share", "$ICONS/appbar.share.svg",
+                state = { false },
+                press = { launch("com.samsung.android.app.sharelive") }
+            ).takeIf { installed("com.samsung.android.app.sharelive") },
+            QuickAction(
+                "cast", "smart view", "$ICONS/appbar.projector.screen.svg",
+                state = { false },
+                press = { start(Intent(Settings.ACTION_CAST_SETTINGS)) }
+            ),
+            QuickAction(
+                "saver", "power saving", "$ICONS/appbar.battery.1.svg",
+                state = { QuickToggles.powerSaveOn(context) },
+                press = { start(Intent(Settings.ACTION_BATTERY_SAVER_SETTINGS)) }
+            ),
+            QuickAction(
+                "eye", "eye comfort", "$ICONS/appbar.eye.svg",
+                state = { QuickToggles.eyeComfortOn(context) },
+                press = { start(Intent(Settings.ACTION_DISPLAY_SETTINGS)) }
+            ),
+            QuickAction(
+                "dark", "dark mode", "$ICONS/appbar.moon.sleep.svg",
+                state = { QuickToggles.darkModeOn(context) },
+                press = { start(Intent(Settings.ACTION_DISPLAY_SETTINGS)) }
+            ),
         )
-        for ((index, action) in actions.withIndex()) {
-            quickRow.addView(action.view, LinearLayout.LayoutParams(0, dp(QUICK_HEIGHT_DP), 1f)
-                .apply { if (index < actions.lastIndex) marginEnd = dp(4) })
+        QuickToggles.watchTorch(context) { post { refreshChrome() } }
+
+        buildHeaderButtons()
+        panel.addView(togglesGrid, wide().apply { topMargin = dp(2) })
+        togglesMore.textSize = COMMAND_SP
+        togglesMore.typeface = font(R.font.segoeui_regular)
+        togglesMore.isAllCaps = true
+        togglesMore.setPadding(dp(14), dp(6), dp(14), dp(4))
+        togglesMore.isClickable = true
+        togglesMore.setOnClickListener {
+            Haptics.tap(togglesMore)
+            if (editingToggles) {
+                editingToggles = false
+            } else {
+                togglesExpanded = !togglesExpanded
+                prefs.edit().putBoolean(PREF_EXPANDED, togglesExpanded).apply()
+                layoutToggles()
+            }
         }
-        // A little air under the strip, so the row of tiles reads as the first thing on
-        // the panel rather than as a second line of the status bar.
-        panel.addView(quickRow, wide().apply { topMargin = dp(5) })
+        panel.addView(togglesMore, wide())
+        buildEditBar()
+        buildSliders()
         return actions
+    }
+
+    // ------------------------------------------------------- toggle grid, editing
+
+
+    /** The user's order: saved ids first, then any toggle new since it was saved. */
+    private fun orderedToggles(): List<QuickAction> {
+        val saved = prefs.getString(PREF_ORDER, null)?.split(",")?.filter { it.isNotBlank() }
+            ?: emptyList()
+        val byId = quickActions.associateBy { it.id }
+        return saved.mapNotNull { byId[it] } + quickActions.filter { it.id !in saved }
+    }
+
+    private fun hiddenToggles(): Set<String> =
+        prefs.getString(PREF_HIDDEN, null)?.split(",")?.filter { it.isNotBlank() }?.toSet()
+            ?: emptySet()
+
+    private fun toggleHidden(id: String) {
+        val hidden = hiddenToggles()
+        val next = if (id in hidden) hidden - id else hidden + id
+        prefs.edit().putString(PREF_HIDDEN, next.joinToString(",")).apply()
+        layoutToggles()
+    }
+
+    /** Puts [dragged] where [target] is, moving everything between along by one. */
+    private fun moveTo(dragged: String, target: String) {
+        val order = orderedToggles().map { it.id }.toMutableList()
+        val to = order.indexOf(target)
+        if (to < 0 || !order.remove(dragged)) return
+        order.add(to, dragged)
+        prefs.edit().putString(PREF_ORDER, order.joinToString(",")).apply()
+        Haptics.tap(this)
+        layoutToggles()
+    }
+
+    private fun moveEarlier(id: String) {
+        val order = orderedToggles().map { it.id }.toMutableList()
+        val at = order.indexOf(id)
+        if (at <= 0) return
+        order.removeAt(at)
+        order.add(at - 1, id)
+        prefs.edit().putString(PREF_ORDER, order.joinToString(",")).apply()
+        layoutToggles()
+    }
+
+    /** Lays the toggles out four to a row: the first row only, all of them, or the editor. */
+    private fun layoutToggles() {
+        if (!togglesExpandedRead) {
+            togglesExpandedRead = true
+            togglesExpanded = prefs.getBoolean(PREF_EXPANDED, false)
+        }
+        // The grid keeps its tiles: only what changes moves, fades in or fades out.
+        val animate = open && togglesGrid.isLaidOut
+        iconOnlyShown = prefs.getBoolean(PREF_ICON_ONLY, false)
+        for (a in quickActions) {
+            a.setIconOnly(iconOnlyShown)
+            togglesGrid.addTile(a.view)
+        }
+        togglesGrid.columns = TOGGLES_PER_ROW
+        togglesGrid.gapPx = dp(4)
+        togglesGrid.tileHeightPx = dp(if (iconOnlyShown) QUICK_ICON_ONLY_HEIGHT_DP else QUICK_HEIGHT_DP)
+        val hidden = hiddenToggles()
+        val all = orderedToggles()
+        val visible = all.filter { it.id !in hidden }
+        val shown = when {
+            editingToggles -> all
+            togglesExpanded -> visible
+            else -> visible.take(TOGGLES_PER_ROW)
+        }
+        val byView = quickActions.associateBy { it.view }
+        togglesGrid.arrange(shown.map { it.view }, { v ->
+            val id = byView[v]?.id
+            if (editingToggles && id in hidden) 0.35f else 1f
+        }, animate)
+        togglesMore.text = if (togglesExpanded) "less" else "more"
+        togglesMore.visibility =
+            if (!editingToggles && visible.size > TOGGLES_PER_ROW) VISIBLE else GONE
+        togglesMore.setTextColor(palette.accent)
+        editBar.visibility = if (editingToggles) VISIBLE else GONE
+        paintEditBar()
+    }
+
+    // ------------------------------------------------------- the edit bar
+
+    /** Edit mode's own line: a bold DONE on the left, labels on/off, and the hint at the right. */
+
+    private fun buildEditBar() {
+        editBar.orientation = LinearLayout.HORIZONTAL
+        editBar.gravity = Gravity.CENTER_VERTICAL
+        editBar.setPadding(dp(14), dp(6), dp(14), dp(4))
+        editDone.text = "done"
+        editDone.isAllCaps = true
+        editDone.textSize = COMMAND_SP + 1f
+        editDone.typeface = font(R.font.segoeui_bold)
+        editDone.isClickable = true
+        editDone.setOnClickListener { Haptics.tap(editDone); editingToggles = false }
+        // Names under the icons, or icons alone: the same setting as Settings > theme.
+        editLabels.isAllCaps = true
+        editLabels.textSize = COMMAND_SP
+        editLabels.typeface = font(R.font.segoeui_regular)
+        editLabels.setPadding(dp(18), 0, 0, 0)
+        editLabels.isClickable = true
+        editLabels.setOnClickListener {
+            Haptics.tap(editLabels)
+            prefs.edit().putBoolean(PREF_ICON_ONLY, !iconOnlyShown).apply()
+            layoutToggles()
+        }
+        editHint.text = "tap: show / hide" + "\n" + "hold & drag: move"
+        editHint.textSize = COMMAND_SP - 2f
+        editHint.typeface = font(R.font.segoeui_regular)
+        editHint.gravity = Gravity.END
+        editBar.addView(editDone)
+        editBar.addView(editLabels)
+        editBar.addView(Space(context), LinearLayout.LayoutParams(0, 1, 1f))
+        editBar.addView(editHint)
+        editBar.visibility = GONE
+        panel.addView(editBar, wide())
+    }
+
+    private fun paintEditBar() {
+        editDone.setTextColor(palette.accent)
+        editLabels.setTextColor(palette.foreground)
+        editHint.setTextColor(palette.foregroundSubtle)
+        editLabels.text = if (iconOnlyShown) "labels: off" else "labels: on"
+    }
+
+    // -------------------------------------------------- edit / power / settings
+
+
+    private fun buildHeaderButtons() {
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.END or Gravity.CENTER_VERTICAL
+            setPadding(dp(8), dp(2), dp(8), dp(2))
+        }
+        fun button(asset: String, action: () -> Unit) = ImageView(context).apply {
+            setImageDrawable(SvgIcon.fromAsset(context, asset))
+            scaleType = ImageView.ScaleType.FIT_CENTER
+            setPadding(dp(9), dp(9), dp(9), dp(9))
+            isClickable = true
+            TiltEffect.apply(this)
+            setOnClickListener { Haptics.tap(this); action() }
+            headerIcons += this
+        }
+        row.addView(button("$ICONS/appbar.draw.pencil.svg") {
+            togglesExpanded = true
+            editingToggles = !editingToggles
+        }, LinearLayout.LayoutParams(dp(42), dp(42)))
+        row.addView(button("$ICONS/appbar.power.svg") {
+            if (!rocks.gorjan.gokixp.LockScreenAccessibilityService.powerDialog()) {
+                close()
+                start(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+            }
+        }, LinearLayout.LayoutParams(dp(42), dp(42)))
+        row.addView(button("$ICONS/appbar.cog.svg") {
+            close()
+            start(Intent(Settings.ACTION_SETTINGS))
+        }, LinearLayout.LayoutParams(dp(42), dp(42)))
+        panel.addView(row, wide())
+    }
+
+    // ---------------------------------------------------- brightness and volume
+
+
+    private fun buildSliders() {
+        fun sliderRow(asset: String, slider: MetroSlider) = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(14), dp(2), dp(14), dp(2))
+            addView(ImageView(context).apply {
+                setImageDrawable(SvgIcon.fromAsset(context, asset))
+                scaleType = ImageView.ScaleType.FIT_CENTER
+                sliderIcons += this
+            }, LinearLayout.LayoutParams(dp(24), dp(24)))
+            addView(slider, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+                .apply { marginStart = dp(10) })
+        }
+        brightnessSlider.onValueChanged = { v ->
+            if (!QuickToggles.setBrightness(context, v)) {
+                close()
+                start(Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS,
+                    Uri.parse("package:${context.packageName}")))
+            }
+        }
+        volumeSlider.onValueChanged = { v -> QuickToggles.setVolume(context, v) }
+        panel.addView(sliderRow("$ICONS/appbar.weather.sun.svg", brightnessSlider), wide())
+        panel.addView(sliderRow("$ICONS/appbar.sound.2.svg", volumeSlider), wide())
+    }
+
+    /** Reads the sliders back from the phone, which may have moved them meanwhile. */
+    private fun refreshSliders() {
+        brightnessSlider.value = QuickToggles.brightness(context)
+        volumeSlider.value = QuickToggles.volume(context)
+        brightnessSlider.invalidate()
+        volumeSlider.invalidate()
     }
 
     private fun wifiOn(): Boolean {
@@ -903,19 +1301,27 @@ class WP81ActionCenter(
         val row = commandsRow
         spaceCommands(playerShowing = false)
         clearAllRow.onTap {
-            // Cleared here as well as through the host, so the list empties as the finger
-            // leaves it rather than on whichever of the next two-second ticks the listener
-            // has caught up by. What is left behind is what the platform refuses to clear.
-            onClearAll?.invoke()
-            latest = latest.filterNot { it.clearable }
-            drawnSignature = null
-            rebuild()
+            // The rows slide off to the right one after another, then the list is rebuilt
+            // with whatever the platform refused to clear.
+            val rowsOut = (0 until list.childCount).map { list.getChildAt(it) }
+            val travel = list.width.toFloat().coerceAtLeast(dpf(300f))
+            rowsOut.forEachIndexed { i, v ->
+                v.animate().translationX(travel).alpha(0f)
+                    .setStartDelay(i * CLEAR_STAGGER_MS).setDuration(CLEAR_MS)
+                    .setInterpolator(AccelerateInterpolator(1.4f)).start()
+            }
+            list.postDelayed({
+                onClearAll?.invoke()
+                latest = latest.filterNot { it.clearable }
+                drawnSignature = null
+                rebuild()
+            }, rowsOut.size * CLEAR_STAGGER_MS + CLEAR_MS)
         }
         allSettingsRow.onTap {
             close()
             onAllSettings?.invoke()
         }
-        row.addView(clearAllRow.view, LinearLayout.LayoutParams(
+        row.addView(allSettingsRow.view, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT))
         // Space, not a View. A plain View does not wrap to nothing: asked for its height
@@ -925,7 +1331,7 @@ class WP81ActionCenter(
         // exists for exactly this and is the one that reports nothing.
         row.addView(Space(context), LinearLayout.LayoutParams(0,
             LinearLayout.LayoutParams.MATCH_PARENT, 1f))
-        row.addView(allSettingsRow.view, LinearLayout.LayoutParams(
+        row.addView(clearAllRow.view, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.WRAP_CONTENT,
             LinearLayout.LayoutParams.WRAP_CONTENT))
         panel.addView(row, wide())
@@ -1158,6 +1564,10 @@ class WP81ActionCenter(
         pulling = false
         onOpenChanged?.invoke(true)
         drawnSignature = null
+        // Each opening starts out of edit mode.
+        if (editingToggles) editingToggles = false
+        // The label setting lives in settings; pick up a change since last time.
+        if (prefs.getBoolean(PREF_ICON_ONLY, false) != iconOnlyShown) layoutToggles()
         rebuild()
         refreshChrome()
         // The position only moves while somebody can see it move.
@@ -1360,6 +1770,7 @@ class WP81ActionCenter(
     fun refreshChrome() {
         if (!open) return
         for (action in quickActions) action.refresh()
+        refreshSliders()
     }
 
     /**
@@ -2063,6 +2474,10 @@ class WP81ActionCenter(
         grabber.setBackgroundColor(p.accent)
         grabberHandle.setBackgroundColor(p.onAccent())
         for (action in quickActions) action.refresh(force = true)
+        for (icon in headerIcons + sliderIcons) icon.setColorFilter(p.foreground)
+        brightnessSlider.applyPalette(p)
+        volumeSlider.applyPalette(p)
+        togglesMore.setTextColor(p.accent)
         // Its marks are squares of the accent like the headings' are, so it is bound again
         // rather than repainted: [marks] is cleared below and the next bind re-reads it.
         miniPlayer.paint()
@@ -2081,7 +2496,7 @@ class WP81ActionCenter(
         private const val ICONS = "custom_icons_8"
 
         private const val STATUS_SP = 11.5f
-        private const val QUICK_LABEL_SP = 12.5f
+        private const val QUICK_LABEL_SP = 11f
         private const val COMMAND_SP = 11.5f
         private const val TITLE_SP = 15f
         private const val BODY_SP = 13.5f
@@ -2097,6 +2512,17 @@ class WP81ActionCenter(
         private const val COMPACT_BODY_SP = 12f
 
         private const val QUICK_HEIGHT_DP = 72
+        private const val TOGGLES_PER_ROW = 4
+        const val PREF_ICON_ONLY = "wp81_ac_toggles_icon_only"
+        private const val ICON_ONLY_DP = 30
+        private const val QUICK_ICON_ONLY_HEIGHT_DP = 56
+        private const val TOGGLE_STAGGER_MS = 18L
+        private const val TOGGLE_IN_MS = 220L
+        private const val CLEAR_STAGGER_MS = 45L
+        private const val CLEAR_MS = 220L
+        private const val PREF_ORDER = "wp81_ac_toggle_order"
+        private const val PREF_HIDDEN = "wp81_ac_toggle_hidden"
+        private const val PREF_EXPANDED = "wp81_ac_toggles_expanded"
         private const val MARK_DP = 30
 
         /** The cover on the mini player, and how much of that square its fallback mark fills. */

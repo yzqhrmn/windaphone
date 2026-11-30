@@ -78,41 +78,38 @@ class KeyboardSettingsActivity : Activity() {
             setBackgroundColor(palette.background)
         }
 
-        page.addView(
-            MetroPageHeader(this, palette).apply {
-                setTitle("keyboard")
-                onBack = { finish() }
-            },
-            wide()
-        )
-
-        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
-        column.addView(section("theme"))
-        column.addView(themeChoices())
-        column.addView(section("languages"))
-        column.addView(languagesNote())
-        column.addView(languageList())
-        column.addView(section("typing"))
-        column.addView(autocorrectRow())
-        column.addView(autoCapsRow())
-        column.addView(holdRow())
-        column.addView(slideKeysRow())
-        column.addView(vibrationRow())
-        column.addView(soundRow())
-        column.addView(keyPreviewRow())
-        column.addView(joystickRow())
-        column.addView(numberRowRow())
-        column.addView(shortBottomRow())
-        column.addView(keyHeightRow())
-        column.addView(testBox())
-        column.addView(section("gifs"))
-        column.addView(giphyRow())
-        column.addView(section("dictation"))
-        column.addView(offlineVoiceRow())
-        column.addView(section("about"))
-        column.addView(about())
-
-        page.addView(ScrollView(this).apply { addView(column, wide()) }, wide())
+        // A Windows Phone pivot, like every settings screen in this launcher: "KEYBOARD" small
+        // at the top, the sections as headers that swipe left and right, and the chosen
+        // section's settings top to bottom underneath.
+        val pivot = rocks.gorjan.gokixp.wp81.MetroPanorama(this, palette)
+        pivot.setTitle("keyboard")
+        pivot.pivotStyle = true
+        fun pivotPage(vararg views: View): View {
+            val col = LinearLayout(this).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(0, pad() / 2, 0, pad() * 4)
+            }
+            for (v in views) col.addView(v, wide())
+            return ScrollView(this).apply {
+                isVerticalScrollBarEnabled = false
+                addView(col, wide())
+            }
+        }
+        pivot.addPage("theme", pivotPage(themeChoices()))
+        pivot.addPage("languages", pivotPage(languagesNote(), languageList()))
+        pivot.addPage("typing", pivotPage(
+            autocorrectRow(), autoCapsRow(), holdRow(), slideKeysRow(), keyPreviewRow(),
+            joystickRow(), numberRowRow(), shortBottomRow(), testBox()))
+        pivot.addPage("sound & vibration", pivotPage(vibrationRow(), soundRow(), testBox()))
+        pivot.addPage("size", pivotPage(
+            section("folded screen"), screenSection(unfolded = false),
+            section("unfolded screen"), screenSection(unfolded = true)))
+        pivot.addPage("clipboard", pivotPage(clipboardSettings()))
+        pivot.addPage("gifs", pivotPage(giphyRow()))
+        pivot.addPage("dictation", pivotPage(whisperChoices(), offlineVoiceRow()))
+        pivot.addPage("about", pivotPage(about()))
+        page.addView(pivot, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
 
         // Held clear of the status bar and the gesture handle.
         //
@@ -198,7 +195,7 @@ class KeyboardSettingsActivity : Activity() {
             setPadding(pad(), pad() / 2, pad(), pad() / 2)
         }
         column.addView(
-            detail("tap the box under key height to see one against the other."),
+            detail("to see one against the other, tap a text box on the typing or size page."),
             wide()
         )
 
@@ -222,6 +219,47 @@ class KeyboardSettingsActivity : Activity() {
                     bottomMargin = pad() / 2
                 }
             )
+        }
+        return column
+    }
+
+    /**
+     * Which Whisper model dictates English, Azerbaijani and Russian, or none.
+     *
+     * The chosen model downloads the first time the mic is used; until then the engine
+     * below dictates.
+     */
+    private fun whisperChoices(): View {
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad(), pad() / 2, pad(), pad() / 2)
+        }
+        val models = WhisperModels(this)
+        column.addView(label("whisper (english, azerbaijani, russian)"), wide())
+        column.addView(detail(
+            "runs on the phone; nothing is sent anywhere. text appears once you stop " +
+                "speaking. the model downloads the first time you tap the mic."), wide())
+        val chosen = themeManager.getWP81KeyboardWhisperModel()
+        val options = listOf("off" to "off - use the engine below") +
+            WhisperModels.Size.entries.map { size ->
+                size.id to size.title + if (models.isDownloaded(size)) " (downloaded)" else ""
+            }
+        val rows = mutableListOf<Pair<String, MetroChoiceRow>>()
+        for ((id, title) in options) {
+            val row = MetroChoiceRow(this, palette, title, round = true)
+            row.set(id == chosen)
+            row.onPicked = {
+                themeManager.setWP81KeyboardWhisperModel(id)
+                for ((other, view) in rows) view.set(other == id)
+            }
+            rows += id to row
+            column.addView(row, wide())
+            WhisperModels.Size.of(id)?.let { size ->
+                column.addView(detail(size.note), wide().apply {
+                    marginStart = indent()
+                    bottomMargin = pad() / 2
+                })
+            }
         }
         return column
     }
@@ -486,12 +524,22 @@ class KeyboardSettingsActivity : Activity() {
                 if (on) postDelayed({ KeyboardSounds.tap() }, PREVIEW_DELAY_MS)
             }
         }
-        return row(
+        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        column.addView(row(
             "sound on every key",
-            "the phone's own keypress click. it plays on silent too, and follows the " +
-                "volume keys rather than the touch sounds setting.",
+            "the phone's own keypress click. it plays on silent too.",
             toggle
-        )
+        ), wide())
+        // Its own loudness, kept steady whatever the media volume is set to.
+        column.addView(LinearLayout(this).apply {
+            setPadding(pad(), 0, pad(), pad())
+            addView(percentSlider("click volume", 0, 100, themeManager.getWP81KeyboardSoundVolume()) {
+                themeManager.setWP81KeyboardSoundVolume(it)
+                KeyboardSounds.refresh(this@KeyboardSettingsActivity, themeManager)
+                KeyboardSounds.tap()
+            }, wide())
+        }, wide())
+        return column
     }
 
     /**
@@ -664,6 +712,189 @@ class KeyboardSettingsActivity : Activity() {
             },
             wide()
         )
+    }
+
+    /**
+     * Clipboard history, as on Gboard: whether it is kept, for how long, and how many.
+     * Pinned clips are kept regardless; pin and delete from the clipboard list itself.
+     */
+    private fun clipboardSettings(): View {
+        val prefs = getSharedPreferences(WP81KeyboardService.KEYBOARD_PREFS, MODE_PRIVATE)
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad(), pad() / 2, pad(), pad() / 2)
+        }
+        val details = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val toggle = MetroToggle(this, palette).apply {
+            set(ClipboardStore.enabled(this@KeyboardSettingsActivity), animated = false)
+            onChanged = { on ->
+                prefs.edit().putBoolean(ClipboardStore.KEY_ENABLED, on).apply()
+                details.visibility = if (on) View.VISIBLE else View.GONE
+            }
+        }
+        column.addView(row("remember copied text",
+            "what you copy shows on the suggestion bar and in the clipboard list. " +
+                "passwords are never saved.", toggle), wide())
+        details.addView(label("keep for"), wide())
+        val chosen = ClipboardStore.keepId(this)
+        val rows = mutableListOf<Pair<String, MetroChoiceRow>>()
+        for ((id, title) in ClipboardStore.KEEP_CHOICES) {
+            val r = MetroChoiceRow(this, palette, title, round = true)
+            r.set(id == chosen)
+            r.onPicked = {
+                prefs.edit().putString(ClipboardStore.KEY_KEEP, id).apply()
+                for ((other, view) in rows) view.set(other == id)
+            }
+            rows += id to r
+            details.addView(r, wide())
+        }
+        val max = ClipboardStore.maxItems(this)
+        val value = detail("$max items")
+        details.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, pad() / 2, 0, 0)
+            addView(label("how many to keep"), wide())
+            addView(value, wide())
+            addView(MetroSlider(this@KeyboardSettingsActivity).apply {
+                applyPalette(palette)
+                this.value = (max - 5) / 45f
+                onValueChanged = { f ->
+                    val n = (5 + f * 45).toInt() / 5 * 5
+                    value.text = "$n items"
+                    prefs.edit().putInt(ClipboardStore.KEY_MAX, n.coerceIn(5, 50)).apply()
+                }
+            }, wide())
+        }, wide())
+        details.addView(TextView(this).apply {
+            text = "clear unpinned clips now"
+            textSize = DETAIL_SP
+            typeface = ResourcesCompat.getFont(this@KeyboardSettingsActivity, R.font.segoeui_regular)
+            setTextColor(palette.accent)
+            setPadding(0, pad(), 0, 0)
+            isClickable = true
+            setOnClickListener {
+                ClipboardStore.clearUnpinned(this@KeyboardSettingsActivity)
+                text = "cleared"
+            }
+        }, wide())
+        details.visibility = if (ClipboardStore.enabled(this)) View.VISIBLE else View.GONE
+        column.addView(details, wide())
+        return column
+    }
+
+    /** The row that opens and closes the languages list, naming what is switched on. */
+    private fun languagesSummary(body: View): View {
+        val names = detail(KeyboardLanguages.enabled(themeManager).joinToString(", ") { it.name })
+        val chevron = android.widget.ImageView(this).apply {
+            setImageDrawable(rocks.gorjan.gokixp.wp81.SvgIcon.fromAsset(
+                this@KeyboardSettingsActivity, "custom_icons_8/appbar.chevron.down.svg"))
+            setColorFilter(palette.foreground)
+        }
+        val text = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(label("choose languages"), wide())
+            addView(names, wide())
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(pad(), pad() / 2, pad(), pad() / 2)
+            isClickable = true
+            addView(text, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(chevron, LinearLayout.LayoutParams(pad() * 2, pad() * 2))
+            setOnClickListener {
+                val open = body.visibility != View.VISIBLE
+                body.visibility = if (open) View.VISIBLE else View.GONE
+                chevron.animate().rotation(if (open) 180f else 0f).setDuration(180).start()
+                if (!open) names.text =
+                    KeyboardLanguages.enabled(themeManager).joinToString(", ") { it.name }
+            }
+        }
+    }
+
+    /**
+     * One screen's keyboard: full width, compact (narrower, moved with the arrows beside it)
+     * or split in two, and how tall its keys are.
+     */
+    private fun screenSection(unfolded: Boolean): View {
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad(), pad() / 2, pad(), pad() / 2)
+        }
+        val shapes = listOf(
+            "full" to "full width",
+            "compact" to "compact - move it with the < > arrows beside it",
+            "split" to "split - a half under each thumb",
+        )
+        val compactRow = percentSlider("width", 40, 95,
+            themeManager.getWP81KbCompactWidth(unfolded)) { themeManager.setWP81KbCompactWidth(unfolded, it) }
+        val splitRow = percentSlider("gap in the middle", 5, 50,
+            themeManager.getWP81KbSplitGap(unfolded)) { themeManager.setWP81KbSplitGap(unfolded, it) }
+        fun showSliders(shape: String) {
+            compactRow.visibility = if (shape == "compact") View.VISIBLE else View.GONE
+            splitRow.visibility = if (shape == "split") View.VISIBLE else View.GONE
+        }
+        val chosen = themeManager.getWP81KbShape(unfolded)
+        val rows = mutableListOf<Pair<String, MetroChoiceRow>>()
+        for ((id, title) in shapes) {
+            val row = MetroChoiceRow(this, palette, title, round = true)
+            row.set(id == chosen)
+            row.onPicked = {
+                themeManager.setWP81KbShape(unfolded, id)
+                for ((other, view) in rows) view.set(other == id)
+                showSliders(id)
+            }
+            rows += id to row
+            column.addView(row, wide())
+        }
+        column.addView(compactRow, wide())
+        column.addView(splitRow, wide())
+        column.addView(percentSlider("key height", WP81Settings.WP81_KB_KEY_HEIGHT_MIN,
+            WP81Settings.WP81_KB_KEY_HEIGHT_MAX, themeManager.getWP81KbKeyHeightFor(unfolded)) {
+            themeManager.setWP81KbKeyHeightFor(unfolded, it)
+        }, wide())
+        // Somewhere to type right here, so the keyboard is up while the sliders move.
+        column.addView(testBox(), wide())
+        column.addView(TextView(this).apply {
+            text = "resize on the keyboard - or hold its full stop"
+            textSize = DETAIL_SP
+            typeface = ResourcesCompat.getFont(this@KeyboardSettingsActivity, R.font.segoeui_regular)
+            setTextColor(palette.accent)
+            setPadding(0, pad() / 2, 0, pad() / 2)
+            isClickable = true
+            setOnClickListener {
+                val kb = WP81KeyboardService.active
+                if (kb == null) text = "open the keyboard first: tap the box above"
+                else kb.startResize()
+            }
+        }, wide())
+        showSliders(chosen)
+        return column
+    }
+
+    /** A labelled slider over a range of percentages, in steps of five. */
+    private fun percentSlider(title: String, min: Int, max: Int, start: Int, onSet: (Int) -> Unit): View {
+        val value = detail("$start%")
+        var applied = start
+        val slider = MetroSlider(this).apply {
+            applyPalette(palette)
+            this.value = (start - min).toFloat() / (max - min)
+            onValueChanged = { f ->
+                val percent = ((min + f * (max - min)).toInt() / STEP_PERCENT * STEP_PERCENT).coerceIn(min, max)
+                if (percent != applied) {
+                    applied = percent
+                    value.text = "$percent%"
+                    onSet(percent)
+                }
+            }
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(0, pad() / 2, 0, pad() / 2)
+            addView(label(title), wide())
+            addView(value, wide())
+            addView(slider, wide())
+        }
     }
 
     /** What the current setting says under the heading. */

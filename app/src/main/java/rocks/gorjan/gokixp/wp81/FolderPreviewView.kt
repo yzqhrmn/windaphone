@@ -284,6 +284,20 @@ class FolderPreviewView(
     private fun gridBottom(h: Int): Int = (h * heightFraction).toInt()
 
     /**
+     * The app whose square is under [x],[y] (this view's own coordinates), or null on the
+     * name band or an empty square - so a tap on a square can open that app and a tap on
+     * the folder's name can open the folder.
+     */
+    fun entryAt(x: Float, y: Float): Entry? {
+        if (columns <= 0 || rows <= 0 || contentsHidden) return null
+        if (y < 0 || y >= gridBottom(height) || x < 0 || x >= width) return null
+        val col = (0 until columns).firstOrNull { x < colEdge(it + 1, width) } ?: return null
+        val row = (0 until rows).firstOrNull { y < rowEdge(it + 1, height) } ?: return null
+        val i = col * rows + row
+        return shown.getOrNull(i)?.let { entries.getOrNull(it) }
+    }
+
+    /**
      * The left edge of column [i], in whole pixels from the tile's own left edge.
      *
      * Taken as a fraction of the whole width rather than counted up in squares, so the

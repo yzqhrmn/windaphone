@@ -82,7 +82,136 @@ class AppListView(
      */
     var onSearchWeb: ((String) -> Unit)? = null
 
-    override val searchHint: String get() = "search apps"
+    /** Tapping an AI app under the results: hand it the query. */
+    var onAsk: ((WP81Search.Assistant, String) -> Unit)? = null
+
+    override val searchHint: String get() = "search apps, web, ai"
+
+    // ---------------------------------------------------------------- web & ai rows
+
+    private val extrasPanel = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    private val webRow = TextView(context)
+    private val askLabel = TextView(context)
+    private val aiStrip = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
+    // Keeps sideways drags for itself, so swiping the "ask ..." buttons scrolls them
+    // rather than turning the app list back to Start.
+    private val aiScroller = object : android.widget.HorizontalScrollView(context) {
+        private fun claim(ev: android.view.MotionEvent) {
+            if (ev.actionMasked == android.view.MotionEvent.ACTION_DOWN) {
+                var p = parent
+                while (p != null) { p.requestDisallowInterceptTouchEvent(true); p = p.parent }
+            }
+        }
+        override fun onInterceptTouchEvent(ev: android.view.MotionEvent): Boolean {
+            claim(ev); return super.onInterceptTouchEvent(ev)
+        }
+        override fun onTouchEvent(ev: android.view.MotionEvent): Boolean {
+            claim(ev); return super.onTouchEvent(ev)
+        }
+    }.apply {
+        isHorizontalScrollBarEnabled = false
+        clipToPadding = false
+        addView(aiStrip)
+    }
+    private var offeredAssistants: List<WP81Search.Assistant> = emptyList()
+
+    /**
+     * Rebuilds the web row and the AI buttons from the search settings - which engine,
+     * which assistants, and whether they go above or below the app results.
+     */
+    fun refreshSearchExtras() {
+        if (extrasPanel.childCount == 0) {
+            webRow.textSize = 17f
+            webRow.typeface = ResourcesCompat.getFont(context, R.font.segoeui_regular)
+            webRow.setPadding(dp(24), dp(10), dp(24), dp(10))
+            webRow.isSingleLine = true
+            webRow.ellipsize = android.text.TextUtils.TruncateAt.END
+            webRow.isClickable = true
+            webRow.setOnClickListener {
+                val q = searchText().trim()
+                if (q.isNotEmpty()) onSearchWeb?.invoke(q)
+            }
+            TiltEffect.apply(webRow)
+            extrasPanel.addView(webRow, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            // "ask:" once, over the row, instead of "ask" on every button.
+            askLabel.text = "ask:"
+            askLabel.textSize = 15f
+            askLabel.typeface = ResourcesCompat.getFont(context, R.font.segoeui_regular)
+            askLabel.setPadding(dp(24), dp(2), dp(24), dp(2))
+            extrasPanel.addView(askLabel, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            aiScroller.setPadding(dp(24), dp(4), dp(24), dp(12))
+            extrasPanel.addView(aiScroller, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+        offeredAssistants = WP81Search.offeredAssistants(context)
+        aiStrip.removeAllViews()
+        for (a in offeredAssistants) aiStrip.addView(assistantChip(a))
+        aiScroller.visibility = if (offeredAssistants.isEmpty()) GONE else VISIBLE
+        askLabel.visibility = aiScroller.visibility
+        paintExtras()
+        setSearchExtras(extrasPanel, atTop = WP81Search.webFirst(context))
+    }
+
+    private fun assistantChip(a: WP81Search.Assistant): View {
+        val chip = LinearLayout(context).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(dp(10), dp(8), dp(14), dp(8))
+            isClickable = true
+            setOnClickListener {
+                val q = searchText().trim()
+                if (q.isNotEmpty()) onAsk?.invoke(a, q)
+            }
+            TiltEffect.apply(this)
+        }
+        val pkg = WP81Search.installedPackage(context, a)
+        val icon = ImageView(context).apply {
+            try {
+                if (pkg != null) setImageDrawable(context.packageManager.getApplicationIcon(pkg))
+            } catch (_: Exception) {
+            }
+        }
+        chip.addView(icon, LinearLayout.LayoutParams(dp(24), dp(24)))
+        chip.addView(TextView(context).apply {
+            text = a.label
+            textSize = 15f
+            typeface = ResourcesCompat.getFont(context, R.font.segoeui_regular)
+        }, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            .apply { marginStart = dp(8) })
+        chip.layoutParams = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            .apply { marginEnd = dp(8) }
+        return chip
+    }
+
+    private fun paintExtras() {
+        webRow.setTextColor(palette.accent)
+        askLabel.setTextColor(palette.accent)
+        for (i in 0 until aiStrip.childCount) {
+            val chip = aiStrip.getChildAt(i) as LinearLayout
+            chip.background = android.graphics.drawable.GradientDrawable().apply {
+                setStroke(dp(2), palette.foregroundSubtle)
+            }
+            (chip.getChildAt(1) as TextView).setTextColor(palette.foreground)
+        }
+    }
+
+    override fun onSearchExtrasUpdate(query: String) {
+        webRow.text = "search ${engineName()} for \"$query\""
+    }
+
+    private fun engineName(): String {
+        val engine = WP81Search.engine(context)
+        return if (engine == WP81Search.Engine.CUSTOM) "the web" else engine.label
+    }
+
+    override fun applyPalette(p: WP81Palette) {
+        super.applyPalette(p)
+        paintExtras()
+    }
 
     /**
      * Whether the apps the user has put away are on show.
@@ -109,8 +238,10 @@ class AppListView(
             hiddenToggle.setImageDrawable(eye(if (showingHidden) EYE_SHOW else EYE_HIDE))
             showApps()
         }
+        refreshSearchExtras()
         onSearchSubmit = { typed, matches ->
             when {
+                typed.isNotBlank() && WP81Search.webFirst(context) -> onSearchWeb?.invoke(typed)
                 // The one at the top, however many there are. The list is already sorted
                 // by how well each answers the query, so the first of them is the app the
                 // user was typing towards - waiting for the field to narrow to exactly one

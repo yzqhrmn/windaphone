@@ -211,6 +211,11 @@ class MetroPageHeader(
     }
 
     /** WP8.1 page titles are lowercase; it is one of the most recognisable things about it. */
+    /** Hides the back arrow, for a page shown beside its list rather than over it. */
+    fun setBackVisible(visible: Boolean) {
+        backArrow.visibility = if (visible) VISIBLE else GONE
+    }
+
     fun setTitle(text: String) {
         title.text = text.lowercase()
     }

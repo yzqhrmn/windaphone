@@ -62,9 +62,42 @@ class WP81NavBar(
     var onSearchLongPress: (() -> Unit)? = null
 
 
+    /** Second tap on back within [DOUBLE_TAP_MS]: previous app. Set, it delays a single tap. */
+    var onBackDoubleTap: (() -> Unit)? = null
+
+    /** Holding back: close the app on screen. */
+    var onBackLongPress: (() -> Unit)? = null
+
+    /** Second tap on Start within [DOUBLE_TAP_MS]: lock. Set, it delays a single tap. */
+    var onStartDoubleTap: (() -> Unit)? = null
+
+    private val pendingTaps = mutableMapOf<String, Runnable>()
+
+    /** A tap that waits briefly to see whether it is the first of two. */
+    private fun tapOrDouble(key: String, single: (() -> Unit)?, double: (() -> Unit)?) {
+        if (double == null) { single?.invoke(); return }
+        pendingTaps.remove(key)?.let { first ->
+            removeCallbacks(first)
+            double()
+            return
+        }
+        val later = Runnable { pendingTaps.remove(key); single?.invoke() }
+        pendingTaps[key] = later
+        postDelayed(later, DOUBLE_TAP_MS)
+    }
+
     private val backButton =
-        button(R.drawable.wp81_nav_back) { onBack?.invoke() }
-    private val startButton = button(R.drawable.wp81_nav_windows) { onStart?.invoke() }
+        button(R.drawable.wp81_nav_back) { tapOrDouble("back", onBack, onBackDoubleTap) }
+            .apply {
+                isLongClickable = true
+                setOnLongClickListener {
+                    val hold = onBackLongPress ?: return@setOnLongClickListener false
+                    hold()
+                    true
+                }
+            }
+    private val startButton =
+        button(R.drawable.wp81_nav_windows) { tapOrDouble("start", onStart, onStartDoubleTap) }
         .apply {
             isLongClickable = true
             setOnLongClickListener {
@@ -165,7 +198,7 @@ class WP81NavBar(
             // bar sits in is below it and is painted to match - and a strip wearing the
             // accent shows exactly where its ground begins and ends, which is what turned
             // nine device-pixels of difference from a subtlety into a mistake.
-            val inset = ((HEIGHT_DP - GLYPH_DP) / 2f * resources.displayMetrics.density).toInt()
+            val inset = dp(GLYPH_INSET_DP)
             setPadding(inset, inset, inset, inset)
             isClickable = true
             setOnClickListener {
@@ -175,8 +208,72 @@ class WP81NavBar(
                 Haptics.tap(it)
                 onClick()
             }
-            if (onHold == null) TiltEffect.apply(this) else applyHold(this, holdMs, onHold)
+            if (onHold == null) pressEffect(this) { _, _ -> false }
+            else applyHold(this, holdMs, onHold)
         }
+
+    /**
+     * A soft press: the key shrinks a little and fades while held, and eases back on
+     * release. Replaces the 3D tilt, which looked harsh on small glyphs. [also] runs on
+     * every event, the same contract as [TiltEffect.apply].
+     */
+    @SuppressLint("ClickableViewAccessibility")
+    private fun pressEffect(key: View, also: (View, MotionEvent) -> Boolean) {
+        key.setOnTouchListener { v, event ->
+            when (event.actionMasked) {
+                MotionEvent.ACTION_DOWN -> v.animate().cancel().also {
+                    v.animate().scaleX(PRESS_SCALE).scaleY(PRESS_SCALE).alpha(PRESS_ALPHA)
+                        .setDuration(PRESS_IN_MS)
+                        .setInterpolator(android.view.animation.DecelerateInterpolator())
+                        .start()
+                }
+                MotionEvent.ACTION_MOVE ->
+                    if (event.x < 0 || event.y < 0 || event.x > v.width || event.y > v.height)
+                        release(v)
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> release(v)
+            }
+            also(v, event)
+        }
+    }
+
+    private fun release(v: View) {
+        if (v.scaleX == 1f && v.alpha == 1f) return
+        v.animate().scaleX(1f).scaleY(1f).alpha(1f)
+            .setDuration(PRESS_OUT_MS)
+            .setInterpolator(android.view.animation.DecelerateInterpolator(1.6f))
+            .start()
+    }
+
+    /** Key sizes: bar height and glyph edge, in dp. */
+    enum class Size(val id: String, val label: String, val heightDp: Int, val glyphDp: Int) {
+        TINY("tiny", "tiny", 36, 20),
+        SMALL("small", "small", 44, 24),
+        MEDIUM("medium", "medium", 52, 30),
+        LARGE("large", "large", 60, 40);
+
+        companion object {
+            fun of(id: String?): Size = entries.firstOrNull { it.id == id } ?: TINY
+        }
+    }
+
+    /**
+     * Resizes the keys and swaps their icons. The shell must also resize the strip itself
+     * and the space it reserves - see `WP81Shell.setNavBarStyle`.
+     */
+    fun applyStyle(size: Size, thin: Boolean) {
+        HEIGHT_DP = size.heightDp
+        GLYPH_INSET_DP = (size.heightDp - size.glyphDp) / 2
+        val inset = dp(GLYPH_INSET_DP)
+        for (key in allButtons) {
+            key.layoutParams = key.layoutParams.apply { width = dp(HEIGHT_DP) }
+            key.setPadding(inset, inset, inset, inset)
+        }
+        backButton.setImageResource(if (thin) R.drawable.wp81_nav_back_thin else R.drawable.wp81_nav_back)
+        // The Windows logo stays the classic filled one in both styles.
+        startButton.setImageResource(R.drawable.wp81_nav_windows)
+        searchButton.setImageResource(if (thin) R.drawable.wp81_nav_search_thin else R.drawable.wp81_nav_search)
+        requestLayout()
+    }
 
     /**
      * A key that means one thing tapped and another held.
@@ -207,7 +304,7 @@ class WP81NavBar(
             Haptics.tap(key)
             onHold()
         }
-        TiltEffect.apply(key) { view, event ->
+        pressEffect(key) { view, event ->
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {
                     fired = false
@@ -283,8 +380,17 @@ class WP81NavBar(
     @ColorInt
     fun groundColour(): Int = if (accented) palette.accent else palette.background
 
+    /** 0..255: how much of the ground shows. Below 255 what is behind shows through. */
+    private var groundAlpha = GROUND_ALPHA
+
+    fun setGroundAlpha(alpha: Int) {
+        groundAlpha = alpha
+        repaint()
+    }
+
     private fun repaint() {
-        setBackgroundColor(groundColour())
+        val ground = groundColour()
+        setBackgroundColor((ground and 0x00FFFFFF) or (groundAlpha shl 24))
         val tint = ColorStateList.valueOf(
             if (accented) palette.onAccent() else palette.foreground
         )
@@ -298,11 +404,14 @@ class WP81NavBar(
     }
 
     companion object {
-        const val HEIGHT_DP = 64
+        /** How long a first tap waits for a second. */
+        const val DOUBLE_TAP_MS = 260L
 
+        /** One look everywhere: the strip is see-through, in the launcher and over apps. */
+        const val GROUND_ALPHA = 0x99
 
-        /** Glyph edge. Deliberately large - these are the only navigation on screen. */
-        private const val GLYPH_DP = 46
+        /** The strip's height. Set by [applyStyle]; everything laid out around it reads this. */
+        var HEIGHT_DP = 64
 
         /**
          * How far above the strip's own bottom edge a key's glyph stops.
@@ -310,7 +419,12 @@ class WP81NavBar(
          * Read from outside for the same reason [WP81StatusBar.contentTopPx] is: it decides
          * how far a rounded corner reaches into what is actually drawn here.
          */
-        const val GLYPH_INSET_DP = (HEIGHT_DP - GLYPH_DP) / 2
+        var GLYPH_INSET_DP = (64 - 46) / 2
+
+        private const val PRESS_SCALE = 0.86f
+        private const val PRESS_ALPHA = 0.55f
+        private const val PRESS_IN_MS = 80L
+        private const val PRESS_OUT_MS = 220L
 
         /** How long the back key has to be held to mean the switcher. See [applyHold]. */
         private const val HOLD_MS = 200L

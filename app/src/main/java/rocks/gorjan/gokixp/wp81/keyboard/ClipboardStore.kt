@@ -16,7 +16,13 @@ import org.json.JSONObject
  * itself which of your text was a password would mask the wrong things and, far worse, would
  * confidently show the right ones.
  */
-internal data class Clip(val text: String, val at: Long, val sensitive: Boolean) {
+internal data class Clip(
+    val text: String,
+    val at: Long,
+    val sensitive: Boolean,
+    /** Pinned clips never expire and do not count against the limit, as on Gboard. */
+    val pinned: Boolean = false,
+) {
 
     /**
      * What this looks like on screen: itself, or one dot per character.
@@ -62,11 +68,49 @@ internal data class Clip(val text: String, val at: Long, val sensitive: Boolean)
  */
 internal object ClipboardStore {
 
-    /** How far back the history goes. */
-    private const val WINDOW_MS = 2 * 60 * 60 * 1000L
+    // ---- settings (adjustable in the keyboard's settings page)
 
-    /** How many are kept, however recent. Past this the older ones fall off the end. */
-    private const val MAX = 20
+    const val KEY_ENABLED = "wp81_kb_clip_enabled"
+    const val KEY_KEEP = "wp81_kb_clip_keep"
+    const val KEY_MAX = "wp81_kb_clip_max"
+
+    /** How long unpinned clips are kept, by id. */
+    val KEEP_CHOICES = listOf(
+        "1h" to "1 hour", "1d" to "1 day", "7d" to "1 week", "forever" to "until cleared")
+
+    fun enabled(context: Context) = prefs(context).getBoolean(KEY_ENABLED, true)
+
+    fun keepId(context: Context) = prefs(context).getString(KEY_KEEP, "1h") ?: "1h"
+
+    fun maxItems(context: Context) = prefs(context).getInt(KEY_MAX, 20).coerceIn(5, 50)
+
+    private fun windowMs(context: Context): Long = when (keepId(context)) {
+        "1d" -> 24 * 60 * 60 * 1000L
+        "7d" -> 7 * 24 * 60 * 60 * 1000L
+        "forever" -> Long.MAX_VALUE / 4
+        else -> 60 * 60 * 1000L
+    }
+
+    /** Pins or unpins a clip. */
+    fun setPinned(context: Context, text: String, pinned: Boolean) {
+        load(context)
+        val at = entries.indexOfFirst { it.text == text }
+        if (at < 0) return
+        entries[at] = entries[at].copy(pinned = pinned)
+        save(context)
+    }
+
+    /** Forgets one clip. */
+    fun delete(context: Context, text: String) {
+        load(context)
+        if (entries.removeAll { it.text == text }) save(context)
+    }
+
+    /** Forgets everything that is not pinned. */
+    fun clearUnpinned(context: Context) {
+        load(context)
+        if (entries.removeAll { !it.pinned }) save(context)
+    }
 
     /**
      * How much of one clip is kept.
@@ -90,6 +134,7 @@ internal object ClipboardStore {
      */
     fun refresh(context: Context) {
         load(context)
+        if (!enabled(context)) return
         val manager = context.getSystemService(ClipboardManager::class.java) ?: return
         val clip = try {
             // Refused when the keyboard is not the active input method, which is most of the
@@ -126,11 +171,11 @@ internal object ClipboardStore {
         return entries.firstOrNull()
     }
 
-    /** Everything still inside the window, newest first. */
+    /** Everything still inside the window: pinned first, then newest first. */
     fun history(context: Context): List<Clip> {
         load(context)
         prune(context)
-        return entries.toList()
+        return entries.filter { it.pinned } + entries.filter { !it.pinned }
     }
 
     /** Forgets everything, on disk as well as in memory. */
@@ -148,9 +193,13 @@ internal object ClipboardStore {
             // Already the one being offered. Nothing has changed and nothing needs writing.
             return
         }
+        val wasPinned = already > 0 && entries[already].pinned
         if (already > 0) entries.removeAt(already)
-        entries.add(0, clip)
-        while (entries.size > MAX) entries.removeAt(entries.size - 1)
+        entries.add(0, clip.copy(pinned = wasPinned))
+        // Only unpinned clips count against the limit; the oldest of them goes first.
+        while (entries.count { !it.pinned } > maxItems(context)) {
+            entries.removeAt(entries.indexOfLast { !it.pinned })
+        }
         prune(context)
         save(context)
     }
@@ -160,7 +209,8 @@ internal object ClipboardStore {
         val now = System.currentTimeMillis()
         // Also drops anything stamped in the future, which is what a clock that has been put
         // back leaves behind - otherwise those entries would outlive every window there is.
-        val stale = entries.removeAll { it.at < now - WINDOW_MS || it.at > now }
+        val window = windowMs(context)
+        val stale = entries.removeAll { !it.pinned && (it.at < now - window || it.at > now) }
         if (stale) save(context)
     }
 
@@ -199,7 +249,8 @@ internal object ClipboardStore {
             for (i in 0 until array.length()) {
                 val entry = array.optJSONObject(i) ?: continue
                 val text = entry.optString("t").takeIf { it.isNotEmpty() } ?: continue
-                entries.add(Clip(text, entry.optLong("a"), sensitive = false))
+                entries.add(Clip(text, entry.optLong("a"), sensitive = false,
+                    pinned = entry.optBoolean("p", false)))
             }
         } catch (e: Exception) {
             // A file written by some earlier shape of this. Start again rather than argue.
@@ -213,7 +264,7 @@ internal object ClipboardStore {
         val array = JSONArray()
         for (clip in entries) {
             if (clip.sensitive) continue
-            array.put(JSONObject().put("t", clip.text).put("a", clip.at))
+            array.put(JSONObject().put("t", clip.text).put("a", clip.at).put("p", clip.pinned))
         }
         try {
             prefs(context).edit().putString(KEY, array.toString()).apply()

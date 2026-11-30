@@ -382,7 +382,12 @@ internal class EmojiPanel(context: Context, private var palette: WP81Palette) : 
         }
 
     /** The panel's own ground, which is the keyboard's. */
-    private fun ground(): Int = if (theme.bevelled) Win98.FACE else blend(GROUND_ALPHA)
+    private fun ground(): Int {
+        // Asked from init, before [theme] (declared further down) has been assigned.
+        @Suppress("USELESS_CAST", "RedundantNullableReturnType")
+        val t = theme as KeyboardTheme?
+        return if (t?.bevelled == true) Win98.FACE else blend(GROUND_ALPHA)
+    }
 
     fun applyPalette(p: WP81Palette) {
         palette = p
@@ -465,10 +470,10 @@ internal class EmojiPanel(context: Context, private var palette: WP81Palette) : 
             reserved = bottomInset
         }
 
-        val abcW = (keyW * ABC_FRACTION).toInt()
         val gifW = (keyW * GIF_FRACTION).toInt()
         val backW = (keyW * BACKSPACE_FRACTION).toInt()
         val row = MeasureSpec.makeMeasureSpec(controlH, MeasureSpec.EXACTLY)
+        val abcW = (keyW * ABC_FRACTION).toInt()
         abcKey.measure(MeasureSpec.makeMeasureSpec(abcW, MeasureSpec.EXACTLY), row)
         gifKey.measure(MeasureSpec.makeMeasureSpec(gifW, MeasureSpec.EXACTLY), row)
         backspaceKey.measure(MeasureSpec.makeMeasureSpec(backW, MeasureSpec.EXACTLY), row)

@@ -113,6 +113,10 @@ class MonochromeIconProvider(private val context: Context) {
             return Glyph.Monochrome(
                 it, ratioFor("mono:$packageName", it), inkFor("mono:$packageName", it))
         }
+        if (stylize && packageName !in stylizeExcluded) stylized(packageName)?.let {
+            return Glyph.Monochrome(
+                it, ratioFor("style:$packageName", it), inkFor("style:$packageName", it))
+        }
         NotificationListenerService.getSmallIcon(context, packageName)?.let {
             return Glyph.Monochrome(
                 it, ratioFor("notif:$packageName", it), inkFor("notif:$packageName", it))
@@ -121,6 +125,49 @@ class MonochromeIconProvider(private val context: Context) {
             Glyph.FullColor(
                 it, ratioFor("full:$packageName", it), ink = inkFor("full:$packageName", it))
         }
+    }
+
+    /** Whether colour logos are redrawn as one-colour marks. See [LogoStylizer]. */
+    @Volatile
+    var stylize: Boolean = true
+
+    /** Packages that keep their colour logo whatever [stylize] says. */
+    @Volatile
+    var stylizeExcluded: Set<String> = emptySet()
+
+    /** Where an app's tile mark comes from, for the icons settings page. */
+    enum class Source { THEMED, STYLIZED, NOTIFICATION, COLOUR }
+
+    fun sourceOf(packageName: String): Source = when {
+        monochromeLayer(packageName) != null -> Source.THEMED
+        stylize && packageName !in stylizeExcluded && stylized(packageName) != null ->
+            Source.STYLIZED
+        NotificationListenerService.getSmallIcon(context, packageName) != null ->
+            Source.NOTIFICATION
+        else -> Source.COLOUR
+    }
+
+    /** Whether the app's logo can be stylised at all, whatever the settings say. */
+    fun canStylize(packageName: String): Boolean = stylized(packageName) != null
+
+    private val stylizedCache = mutableMapOf<String, Drawable?>()
+
+    /** A fresh copy each time, so two views never share one drawable's state. */
+    private fun stylized(packageName: String): Drawable? =
+        stylizedShared(packageName)?.constantState?.newDrawable(context.resources)?.mutate()
+
+    private fun stylizedShared(packageName: String): Drawable? {
+        synchronized(lock) {
+            if (stylizedCache.containsKey(packageName)) return stylizedCache[packageName]
+        }
+        val result = try {
+            LogoStylizer.stylize(context.packageManager.getApplicationIcon(packageName))
+                ?.let { android.graphics.drawable.BitmapDrawable(context.resources, it) }
+        } catch (e: Exception) {
+            null
+        }
+        synchronized(lock) { stylizedCache[packageName] = result }
+        return result
     }
 
     private val ratioCache = mutableMapOf<String, Float>()
@@ -147,6 +194,7 @@ class MonochromeIconProvider(private val context: Context) {
     fun invalidate(packageName: String) {
         synchronized(lock) {
             ratioCache.keys.removeAll { it.endsWith(":$packageName") }
+            stylizedCache.remove(packageName)
             inkCache.keys.removeAll { it.endsWith(":$packageName") }
         }
     }
@@ -162,6 +210,7 @@ class MonochromeIconProvider(private val context: Context) {
         synchronized(lock) {
             ratioCache.clear()
             inkCache.clear()
+            stylizedCache.clear()
         }
     }
 

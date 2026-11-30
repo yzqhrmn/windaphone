@@ -72,6 +72,7 @@ class Suggester(
      * commonest words in English. A proper noun the user *does* capitalise is a different
      * matter and is handled: see [typedCase].
      */
+    private val language = layout.language
     private val capitalPronoun = layout.language == "en"
 
     /**
@@ -763,8 +764,8 @@ class Suggester(
         }
         return when (typedCase) {
             Case.NONE -> spelled
-            Case.FIRST -> spelled.replaceFirstChar { it.uppercaseChar() }
-            Case.ALL -> spelled.uppercase()
+            Case.FIRST -> rocks.gorjan.gokixp.wp81.keyboard.TurkicCase.capitalize(spelled, language)
+            Case.ALL -> rocks.gorjan.gokixp.wp81.keyboard.TurkicCase.upper(spelled, language)
         }
     }
 

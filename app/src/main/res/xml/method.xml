@@ -91,6 +91,11 @@
         android:languageTag="tr"
         android:imeSubtypeMode="keyboard" />
     <subtype
+        android:label="Azərbaycanca"
+        android:imeSubtypeLocale="az"
+        android:languageTag="az"
+        android:imeSubtypeMode="keyboard" />
+    <subtype
         android:label="Svenska"
         android:imeSubtypeLocale="sv"
         android:languageTag="sv"

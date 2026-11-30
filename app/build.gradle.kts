@@ -47,6 +47,14 @@ android {
         }
     }
 
+    // whisper.cpp for the keyboard's dictation; see src/main/cpp.
+    externalNativeBuild {
+        cmake {
+            path = file("src/main/cpp/CMakeLists.txt")
+            version = "3.22.1"
+        }
+    }
+
     buildTypes {
         release {
             isMinifyEnabled = false
