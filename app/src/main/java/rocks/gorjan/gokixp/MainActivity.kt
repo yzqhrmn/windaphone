@@ -1291,13 +1291,24 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     }
     
 
+    /**
+     * Whether the phone's ringer is on. Plugging in and unplugging are announcements, the
+     * kind a phone set to silent or vibrate has been told to keep to itself.
+     */
+    private fun ringerAudible(): Boolean = try {
+        val audio = getSystemService(Context.AUDIO_SERVICE) as android.media.AudioManager
+        audio.ringerMode == android.media.AudioManager.RINGER_MODE_NORMAL
+    } catch (e: Exception) {
+        true
+    }
+
     private fun setupChargingDetection() {
         chargingReceiver = object : BroadcastReceiver() {
             override fun onReceive(context: Context?, intent: Intent?) {
 
                 when (intent?.action) {
-                    Intent.ACTION_POWER_CONNECTED -> playSound(R.raw.charge_on_8)
-                    Intent.ACTION_POWER_DISCONNECTED -> playSound(R.raw.charge_off_8)
+                    Intent.ACTION_POWER_CONNECTED -> if (ringerAudible()) playSound(R.raw.charge_on_8)
+                    Intent.ACTION_POWER_DISCONNECTED -> if (ringerAudible()) playSound(R.raw.charge_off_8)
                     Intent.ACTION_BATTERY_CHANGED -> onBatteryChanged(intent)
                 }
             }
