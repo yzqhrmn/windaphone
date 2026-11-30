@@ -135,7 +135,7 @@ internal class ClipboardPopup(
         column.addView(TextView(context).apply {
             text = "clear unpinned"
             typeface = ResourcesCompat.getFont(context, R.font.segoeui_regular)
-            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, keyW * AGE_TEXT)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, textPx(keyW * CLEAR_TEXT, CLEAR_MIN_SP))
             setTextColor(palette.accent)
             val side = (keyW * PAD * 2).toInt()
             setPadding(side, pad, side, pad)
@@ -173,11 +173,21 @@ internal class ClipboardPopup(
      * reliably than by re-reading both. Masked clips are masked here exactly as they are on
      * the pill, and their age is not a secret.
      */
+    /**
+     * A size that follows the keys but never drops below [minSp]. Scaled off the key width
+     * alone, a narrow folded screen made the clips too small to read.
+     */
+    private fun textPx(scaled: Float, minSp: Float): Float = maxOf(
+        scaled,
+        android.util.TypedValue.applyDimension(
+            android.util.TypedValue.COMPLEX_UNIT_SP, minSp, context.resources.displayMetrics)
+    )
+
     private fun row(clip: Clip, keyW: Float): View {
         val text = TextView(context).apply {
             this.text = clip.display()
             typeface = ResourcesCompat.getFont(context, R.font.segoeui_regular)
-            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, keyW * TEXT)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, textPx(keyW * TEXT, TEXT_MIN_SP))
             setTextColor(palette.foreground)
             maxLines = 1
             ellipsize = TextUtils.TruncateAt.END
@@ -186,7 +196,7 @@ internal class ClipboardPopup(
         val age = TextView(context).apply {
             this.text = ageOf(clip.at)
             typeface = ResourcesCompat.getFont(context, R.font.segoeui_regular)
-            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, keyW * AGE_TEXT)
+            setTextSize(android.util.TypedValue.COMPLEX_UNIT_PX, textPx(keyW * AGE_TEXT, AGE_MIN_SP))
             setTextColor(palette.foregroundSubtle)
             maxLines = 1
             includeFontPadding = false
@@ -271,7 +281,11 @@ internal class ClipboardPopup(
         const val GROUND_ALPHA = 0.200f
         const val ROW_HEIGHT = 1.5f
         const val PAD = 0.22f
-        const val TEXT = 0.38f
-        const val AGE_TEXT = 0.28f
+        const val TEXT = 0.46f
+        const val AGE_TEXT = 0.32f
+        const val CLEAR_TEXT = 0.40f
+        const val TEXT_MIN_SP = 16f
+        const val AGE_MIN_SP = 12f
+        const val CLEAR_MIN_SP = 15f
     }
 }

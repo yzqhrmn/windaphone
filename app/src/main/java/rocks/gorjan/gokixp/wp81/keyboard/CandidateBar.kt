@@ -63,8 +63,50 @@ class CandidateBar(
      */
     var onWordForgotten: ((Int) -> Unit)? = null
 
-    /** The microphone. */
-    var onVoice: (() -> Unit)? = null
+    /** A suggestion was held and dropped on the book: add it to the dictionary. */
+    var onWordAdded: ((Int) -> Unit)? = null
+
+    /** A tool in the `>` row was tapped. The id is one of those given to [setTools]. */
+    var onTool: ((String) -> Unit)? = null
+
+    /** The tools were dragged into a new order, given as their ids. */
+    var onToolsReordered: ((List<String>) -> Unit)? = null
+
+    /**
+     * Whether the `>` row is out: the tools in place of the suggestions.
+     *
+     * Typing a letter puts the suggestions back - see the service - because the words are what
+     * a finger on the letters wants to see.
+     */
+    var toolsOpen = false
+        set(value) {
+            if (field == value) return
+            field = value
+            endToolDrag()
+            invalidate()
+        }
+
+    private var toolIds: List<String> = emptyList()
+    private var toolGlyphs: List<Drawable?> = emptyList()
+
+    /** Which tool is being dragged to a new place, or -1. */
+    private var toolDrag = -1
+    private var toolDragX = 0f
+
+    /** Which tool is lit, for the microphone while dictation runs. */
+    var litTool: String? = null
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidate()
+        }
+
+    /** The tools for the `>` row, in order, as id and icon asset. */
+    fun setTools(tools: List<Pair<String, String>>) {
+        toolIds = tools.map { it.first }
+        toolGlyphs = tools.map { SvgIcon.fromAsset(context, "$ICONS/${it.second}")?.mutate() }
+        invalidate()
+    }
 
     /**
      * The clipboard mark was tapped: show what is on there.
@@ -137,6 +179,9 @@ class CandidateBar(
 
     /** Whether the finger is over the bin, so the drop is visible before it happens. */
     private var overBin = false
+
+    /** And over the book at the other end, which adds the word to the dictionary. */
+    private var overBook = false
 
     /** Where the finger went down, to tell a hold apart from a flick of the thumb. */
     private var downX = 0f
@@ -330,9 +375,12 @@ class CandidateBar(
     private var slots: List<CandidateSlot> = emptyList()
 
     // Held from construction: SvgIcon re-parses its file on every call and has no cache.
-    private val voiceGlyph: Drawable? = SvgIcon.fromAsset(context, "$ICONS/appbar.microphone.svg")
-    private val pasteGlyph: Drawable? =
-        SvgIcon.fromAsset(context, "$ICONS/appbar.clipboard.paste.svg")?.mutate()
+    private val openGlyph: Drawable? =
+        SvgIcon.fromAsset(context, "$ICONS/appbar.chevron.right.svg")?.mutate()
+    private val closeGlyph: Drawable? =
+        SvgIcon.fromAsset(context, "$ICONS/appbar.chevron.left.svg")?.mutate()
+    private val bookGlyph: Drawable? =
+        SvgIcon.fromAsset(context, "$ICONS/appbar.book.svg")?.mutate()
     private val binGlyph: Drawable? =
         SvgIcon.fromAsset(context, "$ICONS/appbar.delete.svg")?.mutate()
 
@@ -342,7 +390,6 @@ class CandidateBar(
 
     fun applyPalette(p: WP81Palette) {
         palette = p
-        voiceGlyph?.setTint(p.foreground)
         invalidate()
     }
 
@@ -493,27 +540,42 @@ class CandidateBar(
                 // start of a scroll is not knowable here. See [pressCheck].
                 if (downSlot != -1) postDelayed(pressCheck, TAP_TIMEOUT)
                 // Only a word can be dragged to the bin. The two glyphs are ways in to
-                // something, not things the keyboard has an opinion about.
-                if (downSlot >= 0) postDelayed(startDrag, LONG_PRESS)
+                // something, not things the keyboard has an opinion about. A tool can be held
+                // too, and dragged along its row to a new place.
+                if (downSlot >= 0 || downSlot <= TOOL_BASE) postDelayed(startDrag, LONG_PRESS)
                 return true
             }
 
             MotionEvent.ACTION_MOVE -> {
+                if (toolDrag >= 0) {
+                    toolDragX = event.x
+                    val target = toolIndexAt(event.x)
+                    if (target != toolDrag) {
+                        toolIds = toolIds.toMutableList().apply { add(target, removeAt(toolDrag)) }
+                        toolGlyphs = toolGlyphs.toMutableList().apply { add(target, removeAt(toolDrag)) }
+                        toolDrag = target
+                        KeyboardHaptics.key(this)
+                    }
+                    invalidate()
+                    return true
+                }
                 if (dragging >= 0) {
                     dragX = event.x
-                    val onIt = event.x > width - keyW * GLYPH_SLOT
-                    if (onIt != overBin) {
-                        overBin = onIt
+                    val onBin = event.x > width - keyW * GLYPH_SLOT
+                    val onBook = event.x < keyW * GLYPH_SLOT
+                    if (onBin != overBin || onBook != overBook) {
+                        overBin = onBin
+                        overBook = onBook
                         // Felt at the edge of the bin rather than only on release, so the
                         // drop is known to be armed without having to look.
-                        KeyboardHaptics.key(this)
+                        if (onBin || onBook) KeyboardHaptics.key(this)
                     }
                     invalidate()
                     return true
                 }
 
                 val travel = event.x - downX
-                if (!scrolling && maxScroll > 0f && abs(travel) > touchSlop &&
+                if (!scrolling && !toolsOpen && maxScroll > 0f && abs(travel) > touchSlop &&
                     abs(travel) > abs(event.y - downY)
                 ) {
                     // A sideways drag along the words is a scroll, and from here nothing else
@@ -543,10 +605,18 @@ class CandidateBar(
             MotionEvent.ACTION_UP -> {
                 removeCallbacks(startDrag)
                 removeCallbacks(pressCheck)
+                if (toolDrag >= 0) {
+                    endToolDrag()
+                    onToolsReordered?.invoke(toolIds)
+                    releaseVelocity()
+                    return true
+                }
                 if (dragging >= 0) {
                     val index = dragging
                     val dropped = overBin
+                    val kept = overBook
                     endDrag()
+                    if (kept) onWordAdded?.invoke(index)
                     // Released short of the bin, the word is *not* taken either. Somebody who
                     // held a suggestion and thought better of it meant to cancel, and
                     // inserting the word they were trying to delete is the worst available
@@ -577,8 +647,8 @@ class CandidateBar(
                 invalidate()
                 if (take) {
                     when {
-                        chosen == VOICE -> onVoice?.invoke()
-                        chosen == PASTE -> onClipboard?.invoke()
+                        chosen == TOOLS -> toolsOpen = !toolsOpen
+                        chosen <= TOOL_BASE -> toolIds.getOrNull(TOOL_BASE - chosen)?.let { onTool?.invoke(it) }
                         chosen >= 0 -> onWordPicked?.invoke(chosen)
                     }
                 }
@@ -589,6 +659,10 @@ class CandidateBar(
             MotionEvent.ACTION_CANCEL -> {
                 cancelPress()
                 endDrag()
+                if (toolDrag >= 0) {
+                    endToolDrag()
+                    onToolsReordered?.invoke(toolIds)
+                }
                 scrolling = false
                 parent?.requestDisallowInterceptTouchEvent(false)
                 releaseVelocity()
@@ -641,6 +715,16 @@ class CandidateBar(
      * halfway to the bin.
      */
     private fun beginDrag() {
+        if (downSlot <= TOOL_BASE) {
+            toolDrag = TOOL_BASE - downSlot
+            toolDragX = downX
+            downSlot = -1
+            pressed = -1
+            parent?.requestDisallowInterceptTouchEvent(true)
+            KeyboardHaptics.tap(this)
+            invalidate()
+            return
+        }
         if (downSlot < 0) return
         dragging = downSlot
         downSlot = -1
@@ -652,10 +736,24 @@ class CandidateBar(
         invalidate()
     }
 
+    private fun endToolDrag() {
+        if (toolDrag < 0) return
+        toolDrag = -1
+        parent?.requestDisallowInterceptTouchEvent(false)
+        invalidate()
+    }
+
+    /** Which place in the tool row [x] is over, clamped to the row. */
+    private fun toolIndexAt(x: Float): Int {
+        val side = keyW * GLYPH_SLOT
+        return ((x - side) / side).toInt().coerceIn(0, (toolIds.size - 1).coerceAtLeast(0))
+    }
+
     private fun endDrag() {
         if (dragging < 0) return
         dragging = -1
         overBin = false
+        overBook = false
         parent?.requestDisallowInterceptTouchEvent(false)
         invalidate()
     }
@@ -666,10 +764,12 @@ class CandidateBar(
     /** Which word, or which glyph, is at [x]. The glyph slots use negative indices. */
     private fun slotAt(x: Float): Int {
         val side = keyW * GLYPH_SLOT
-        // Both glyphs at the near end, in the order a thumb reaches them: the microphone
-        // first, because it is the one that is looked for, and the clipboard beside it.
-        if (x < side) return VOICE
-        if (x < side * GLYPHS) return PASTE
+        // The `>` at the near end, and when it is open, the tools in a row after it.
+        if (x < side) return TOOLS
+        if (toolsOpen) {
+            val i = ((x - side) / side).toInt()
+            return if (i in toolIds.indices) TOOL_BASE - i else -1
+        }
         return candidateAt(x, contentLeft(), scroll, slots)
     }
 
@@ -702,25 +802,33 @@ class CandidateBar(
         // in. What is left is the word under the finger and the bin it is going to, and the
         // bin is at the far end, which is the end nothing else uses.
         draggedWord()?.let { word ->
+            drawGlyph(canvas, bookGlyph, side / 2f, overBook)
             drawGlyph(canvas, binGlyph, width - side / 2f, overBin)
             ink.typeface = wordFace()
             ink.textSize = keyW * TEXT
             ink.textAlign = Paint.Align.CENTER
-            ink.color = if (overBin) palette.accent else palette.foreground
+            ink.color = if (overBin || overBook) palette.accent else palette.foreground
             // Held clear of the bin so the word never sits on top of what it is aimed at.
             canvas.drawText(word, dragX.coerceIn(side, width - side), baseline(), ink)
             return
         }
 
-        val voiceCentre = side / 2f
-        drawGlyph(canvas, voiceGlyph, voiceCentre, pressed == VOICE || listening)
-        if (preparing) drawSpinner(canvas, voiceCentre, side)
-        // The clipboard beside it. Always drawn, whatever is on the clipboard and whatever the
-        // rest of the bar is up to: it is a way in to something, like the microphone, and a
-        // control that comes and goes is one nobody learns the place of. An empty clipboard is
-        // something for the list to say, not a reason to hide the way of asking - see the
-        // message the host puts up when there is nothing to show.
-        drawGlyph(canvas, pasteGlyph, side + side / 2f, pressed == PASTE)
+        drawGlyph(canvas, if (toolsOpen) closeGlyph else openGlyph, side / 2f, pressed == TOOLS)
+
+        if (toolsOpen) {
+            for ((i, glyph) in toolGlyphs.withIndex()) {
+                if (i == toolDrag) continue
+                val centre = side * (i + 1) + side / 2f
+                val id = toolIds[i]
+                drawGlyph(canvas, glyph, centre, pressed == TOOL_BASE - i || id == litTool || (id == VOICE_TOOL && listening))
+                if (id == VOICE_TOOL && preparing) drawSpinner(canvas, centre, side)
+            }
+            // The tool being moved rides under the finger, lit, over the row.
+            toolGlyphs.getOrNull(toolDrag)?.let {
+                drawGlyph(canvas, it, toolDragX.coerceIn(side * 1.5f, width - side / 2f), true)
+            }
+            return
+        }
 
         styleFor(-1)
         ink.textAlign = Paint.Align.CENTER
@@ -851,13 +959,16 @@ class CandidateBar(
          * as useful; it is one of them taking room from the suggestions, which are what the
          * bar is for.
          */
-        const val VOICE = -2
+        const val TOOLS = -2
 
-        /** The clipboard's slot, beside the microphone and on the same principle as [VOICE]. */
-        const val PASTE = -3
+        /** Tool slots count down from here: the first tool is -10, the second -11. */
+        const val TOOL_BASE = -10
+
+        /** The microphone's id among the tools, which the bar lights while it listens. */
+        const val VOICE_TOOL = "voice"
 
         /** How many glyphs sit at the near end, ahead of the words. */
-        const val GLYPHS = 2f
+        const val GLYPHS = 1f
 
         /**
          * All as fractions of one key's width, like everything else in the keyboard.

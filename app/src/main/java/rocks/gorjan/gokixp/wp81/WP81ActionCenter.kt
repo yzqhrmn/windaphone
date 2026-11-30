@@ -283,7 +283,6 @@ class WP81ActionCenter(
     private val togglesMore = TextView(context)
     private var togglesExpanded = false
     private var iconOnlyShown = false
-    private var togglesExpandedRead = false
     private var editingToggles = false
         set(value) { field = value; layoutToggles() }
     var onScreenRecord: (() -> Unit)? = null
@@ -532,7 +531,7 @@ class WP81ActionCenter(
                 press = { QuickToggles.toggleTorch(context) }
             ),
             QuickAction(
-                "hotspot", "hotspot", "$ICONS/appbar.connection.wifi.svg",
+                "hotspot", "hotspot", "$ICONS/appbar.connection.hotspot.svg",
                 state = { QuickToggles.hotspotOn(context) },
                 press = { start(QuickToggles.hotspotIntent(context)) }
             ),
@@ -595,12 +594,12 @@ class WP81ActionCenter(
             QuickAction(
                 "eye", "eye comfort", "$ICONS/appbar.eye.svg",
                 state = { QuickToggles.eyeComfortOn(context) },
-                press = { start(Intent(Settings.ACTION_DISPLAY_SETTINGS)) }
+                press = { start(QuickToggles.eyeComfortIntent()) }
             ),
             QuickAction(
                 "dark", "dark mode", "$ICONS/appbar.moon.sleep.svg",
                 state = { QuickToggles.darkModeOn(context) },
-                press = { start(Intent(Settings.ACTION_DISPLAY_SETTINGS)) }
+                press = { start(QuickToggles.darkModeIntent(context)) }
             ),
         )
         QuickToggles.watchTorch(context) { post { refreshChrome() } }
@@ -618,7 +617,6 @@ class WP81ActionCenter(
                 editingToggles = false
             } else {
                 togglesExpanded = !togglesExpanded
-                prefs.edit().putBoolean(PREF_EXPANDED, togglesExpanded).apply()
                 layoutToggles()
             }
         }
@@ -673,10 +671,6 @@ class WP81ActionCenter(
 
     /** Lays the toggles out four to a row: the first row only, all of them, or the editor. */
     private fun layoutToggles() {
-        if (!togglesExpandedRead) {
-            togglesExpandedRead = true
-            togglesExpanded = prefs.getBoolean(PREF_EXPANDED, false)
-        }
         // The grid keeps its tiles: only what changes moves, fades in or fades out.
         val animate = open && togglesGrid.isLaidOut
         iconOnlyShown = prefs.getBoolean(PREF_ICON_ONLY, false)
@@ -1408,10 +1402,11 @@ class WP81ActionCenter(
                 dragStartY = ev.y
                 dragStartX = ev.x
                 dragging = false
+                swallowing = false
                 dragFromList = overNotifications(ev.y)
             }
             MotionEvent.ACTION_MOVE -> {
-                if (dragging || opening != null) return true
+                if (dragging || swallowing || opening != null) return true
                 val dy = ev.y - dragStartY
                 val vertical = kotlin.math.abs(dy) > kotlin.math.abs(ev.x - dragStartX)
                 if (!vertical) return false
@@ -1424,6 +1419,18 @@ class WP81ActionCenter(
                     val row = expandableAt(dragStartY)
                     if (row != null && row.beginDrag(opening = true)) {
                         opening = row
+                        return true
+                    }
+                    // The second pull: the panel is down, and pulling it down again brings
+                    // out the rest of the toggles - what MORE does, without aiming for it.
+                    // Not over a list that can scroll back up, where a pull is a scroll.
+                    if (row == null && canPullOutToggles() &&
+                        !(dragFromList && scroll.canScrollVertically(-1))
+                    ) {
+                        Haptics.tap(this)
+                        togglesExpanded = true
+                        layoutToggles()
+                        swallowing = true
                         return true
                     }
                     return false
@@ -1452,6 +1459,13 @@ class WP81ActionCenter(
      * of nothing.
      */
     private var opening: Row? = null
+
+    /** The rest of a pull that has already done its job, kept from doing anything else. */
+    private var swallowing = false
+
+    /** Whether a pull would bring out more toggles: some are hidden and none are being edited. */
+    private fun canPullOutToggles(): Boolean =
+        !togglesExpanded && !editingToggles && togglesMore.visibility == VISIBLE
 
     /** The row under [y] that has something more to show and is not already showing it. */
     private fun expandableAt(y: Float): Row? =
@@ -1501,6 +1515,12 @@ class WP81ActionCenter(
 
     @SuppressLint("ClickableViewAccessibility")
     override fun onTouchEvent(ev: MotionEvent): Boolean {
+        if (swallowing) {
+            if (ev.actionMasked == MotionEvent.ACTION_UP ||
+                ev.actionMasked == MotionEvent.ACTION_CANCEL
+            ) swallowing = false
+            return true
+        }
         opening?.let { row ->
             when (ev.actionMasked) {
                 MotionEvent.ACTION_MOVE ->
@@ -1560,6 +1580,13 @@ class WP81ActionCenter(
      * animation, or a finger.
      */
     private fun prepare() {
+        // Each opening starts with one row of toggles: the first pull shows four, a second
+        // pull on the open panel shows the rest. Settled before `open` so it does not
+        // animate while the panel is still off screen.
+        if (togglesExpanded) {
+            togglesExpanded = false
+            layoutToggles()
+        }
         open = true
         pulling = false
         onOpenChanged?.invoke(true)
@@ -2522,7 +2549,6 @@ class WP81ActionCenter(
         private const val CLEAR_MS = 220L
         private const val PREF_ORDER = "wp81_ac_toggle_order"
         private const val PREF_HIDDEN = "wp81_ac_toggle_hidden"
-        private const val PREF_EXPANDED = "wp81_ac_toggles_expanded"
         private const val MARK_DP = 30
 
         /** The cover on the mini player, and how much of that square its fallback mark fills. */

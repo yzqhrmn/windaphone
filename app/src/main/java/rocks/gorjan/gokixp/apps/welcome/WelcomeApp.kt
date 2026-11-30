@@ -85,7 +85,11 @@ class WelcomeApp(
          * There is no "turn off" counterpart: an app cannot revoke its own permissions, so
          * a switch that is already on sends the user to the settings page where they can.
          */
-        val onTap: () -> Unit
+        val onTap: () -> Unit,
+        /** What Android itself calls it, so the user can find it in the phone's own settings. */
+        val grants: String = "",
+        /** The runtime permissions behind it, if it is asked for with the system prompt. */
+        val runtime: List<String> = emptyList()
     )
 
     private lateinit var root: FrameLayout
@@ -292,7 +296,8 @@ class WelcomeApp(
                 includeFontPadding = false
             }, wide())
             labels.addView(TextView(context).apply {
-                text = permission.why
+                text = if (permission.grants.isEmpty()) permission.why
+                else "${permission.why}\n${permission.grants}"
                 typeface = font(R.font.segoeui_regular)
                 textSize = 12f
                 setTextColor(palette.foregroundSubtle)

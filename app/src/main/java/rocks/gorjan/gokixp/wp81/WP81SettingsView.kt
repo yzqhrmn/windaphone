@@ -74,6 +74,61 @@ class WP81SettingsView(
 
     /** Fired while the dim slider moves, 0 (untouched) to 1. */
     var onDimAmountChanged: ((Float) -> Unit)? = null
+    var onAnimationSpeedChanged: ((Float) -> Unit)? = null
+    var onGrantAllPermissions: (() -> Unit)? = null
+
+    /** Everything the launcher can be allowed, with what each is for. See [setPermissions]. */
+    private var permissions: List<rocks.gorjan.gokixp.apps.welcome.WelcomeApp.Permission> = emptyList()
+    private val permissionRows = mutableListOf<Pair<ActionRow, rocks.gorjan.gokixp.apps.welcome.WelcomeApp.Permission>>()
+
+    /** Hands the page the list it shows. Called once by the host when it wires the shell. */
+    fun setPermissions(list: List<rocks.gorjan.gokixp.apps.welcome.WelcomeApp.Permission>) {
+        permissions = list
+        buildPermissionRows()
+    }
+
+    /** Says again what is allowed, for coming back from one of Android's own pages. */
+    fun refreshPermissions() {
+        for ((row, permission) in permissionRows) row.setDetail(permissionDetail(permission))
+    }
+
+    /** Settings, opened straight on the permissions page. */
+    fun showPermissions() {
+        // In the pivot every column already sits in a page of its own; turning to it is
+        // all there is. Moving it into pageBody would pull it out from under the pivot.
+        if (pivotPages.contains(Category.PERMISSIONS)) showPage(Category.PERMISSIONS.title)
+        else showCategory(Category.PERMISSIONS)
+    }
+
+    private fun permissionDetail(p: rocks.gorjan.gokixp.apps.welcome.WelcomeApp.Permission): String {
+        val on = try { p.isOn() } catch (e: Throwable) { false }
+        val state = if (on) "allowed" else "not allowed - tap to allow"
+        return listOf(state, p.why, p.grants).filter { it.isNotEmpty() }.joinToString("\n")
+    }
+
+    private fun buildPermissionRows() {
+        val column = categoryColumn(Category.PERMISSIONS)
+        column.removeAllViews()
+        permissionRows.clear()
+        column.addView(sectionLabel("allow"), wide())
+        column.addView(ActionRow("allow everything missing") { _ -> onGrantAllPermissions?.invoke() }
+            .also {
+                it.setDetail("asks for each permission Android can ask for here, one after " +
+                    "another. the ones under \"special access\" each open a page of their own.")
+            }.view, wide())
+        val (asked, special) = permissions.partition { it.runtime.isNotEmpty() }
+        column.addView(sectionLabel("permissions"), wide())
+        for (p in asked) addPermissionRow(column, p)
+        column.addView(sectionLabel("special access"), wide())
+        for (p in special) addPermissionRow(column, p)
+    }
+
+    private fun addPermissionRow(column: LinearLayout, p: rocks.gorjan.gokixp.apps.welcome.WelcomeApp.Permission) {
+        val row = ActionRow(p.name.lowercase()) { _ -> p.onTap() }
+        row.setDetail(permissionDetail(p))
+        permissionRows += row to p
+        column.addView(row.view, wide())
+    }
 
     /** Fired when the tiles are set to count their notifications, or only to mark them. */
     var onTileCountsChanged: ((Boolean) -> Unit)? = null
@@ -124,6 +179,12 @@ class WP81SettingsView(
     var onBackUpToFile: (() -> Unit)? = null
     var onRestoreFromDrive: (() -> Unit)? = null
     var onRestoreFromFile: (() -> Unit)? = null
+
+    /** Saving Start's look to a file, and putting one saved earlier back. See StartStyle. */
+    var onSaveStartStyle: (() -> Unit)? = null
+    var onLoadStartStyle: (() -> Unit)? = null
+    var onShareBackup: (() -> Unit)? = null
+    var onShareStartStyle: (() -> Unit)? = null
 
     /** Flipping the switch that keeps the Drive copy up to date by itself. */
     var onAutoBackupChanged: ((Boolean) -> Unit)? = null
@@ -326,6 +387,20 @@ class WP81SettingsView(
     }
     private val dimSlider = MetroSlider(context).apply { visibility = GONE }
 
+    /** How fast tiles leave and come back, and pages turn. See MetroMotion. */
+    private val animationSpeedValue = TextView(context).apply {
+        typeface = ResourcesCompat.getFont(context, R.font.segoeui_regular)
+        textSize = 15f
+        setPadding(dp(24), dp(4), dp(24), dp(2))
+    }
+    private val animationSpeedSlider = MetroSlider(context).apply { value = MetroMotion.slider }
+
+    /** Puts the slider where the saved speed is. Called by the host when settings opens. */
+    fun setAnimationSpeed(value: Float) {
+        animationSpeedSlider.value = value
+        animationSpeedValue.text = MetroMotion.describe(value)
+    }
+
     /**
      * Whether a link opens here or in the phone's own browser.
      *
@@ -365,7 +440,7 @@ class WP81SettingsView(
 
     /** The keys slide away while scrolling down; meaningless once they are hidden outright. */
     private val autoHideNavBarRow =
-        SwitchRow("hide the navigation bar while scrolling") { on -> onNavBarAutoHideChanged?.invoke(on) }
+        SwitchRow("hide the navigation bar when idle or scrolling") { on -> onNavBarAutoHideChanged?.invoke(on) }
 
     fun setNavBarAutoHide(on: Boolean) = autoHideNavBarRow.set(on)
 
@@ -823,6 +898,20 @@ class WP81SettingsView(
     private val restoreFromFileRow =
         ActionRow("restore from a file") { _ -> onRestoreFromFile?.invoke() }
 
+    /** Start's look alone - tiles, colours, background, icons - as a file of its own. */
+    private val saveStartStyleRow =
+        ActionRow("save start style to a file") { _ -> onSaveStartStyle?.invoke() }
+
+    private val loadStartStyleRow =
+        ActionRow("load start style from a file") { _ -> onLoadStartStyle?.invoke() }
+
+    /** The same two files, handed to the share sheet instead of saved. */
+    private val shareBackupRow =
+        ActionRow("share everything") { _ -> onShareBackup?.invoke() }
+
+    private val shareStartStyleRow =
+        ActionRow("share start style") { _ -> onShareStartStyle?.invoke() }
+
     /**
      * The switch that makes the Drive copy keep itself up to date.
      *
@@ -910,6 +999,17 @@ class WP81SettingsView(
         theme.addView(actionCenterRow.view, wide())
         theme.addView(toggleLabelsRow.view, wide())
         // Whether the launcher turns with the phone, separately for each screen.
+        theme.addView(sectionLabel("animation speed"), wide())
+        theme.addView(animationSpeedValue, wide())
+        animationSpeedSlider.onValueChanged = { v ->
+            animationSpeedValue.text = MetroMotion.describe(v)
+            onAnimationSpeedChanged?.invoke(v)
+        }
+        theme.addView(animationSpeedSlider, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT).apply {
+            setMargins(dp(22), 0, dp(22), dp(20))
+        })
         theme.addView(sectionLabel("rotation"), wide())
         theme.addView(rotateFoldedRow.view, wide())
         theme.addView(rotateUnfoldedRow.view, wide())
@@ -1077,6 +1177,15 @@ class WP81SettingsView(
         backup.addView(sectionLabel("restore"), wide())
         backup.addView(restoreFromDriveRow.view, wide())
         backup.addView(restoreFromFileRow.view, wide())
+        backup.addView(sectionLabel("start style"), wide())
+        backup.addView(saveStartStyleRow.view, wide())
+        backup.addView(loadStartStyleRow.view, wide())
+        backup.addView(shareStartStyleRow.view, wide())
+        backup.addView(shareBackupRow.view, wide())
+        shareStartStyleRow.setDetail("send start's look to another phone or app")
+        shareBackupRow.setDetail("every setting, keyboard included, as one file")
+        saveStartStyleRow.setDetail("tiles, layout, colours, background and icons")
+        loadStartStyleRow.setDetail("replaces only how start looks")
         // Seeded as never, so the rows read as rows rather than as blanks in the moment
         // before the host answers. It answers on the way into settings; see
         // MainActivity.refreshWP81BackupRows.
@@ -1098,6 +1207,7 @@ class WP81SettingsView(
         rootColumn.addView(categoryRow(Category.SEARCH).view, wide())
         // Under the settings rather than among them: it is what to do about all of them
         // at once, and it is the row somebody looks for when they have a new phone.
+        rootColumn.addView(categoryRow(Category.PERMISSIONS).view, wide())
         rootColumn.addView(categoryRow(Category.BACKUP).view, wide())
         // Then out of the launcher altogether. Below every setting this page can change,
         // because it changes none of them - it is the way to the other settings screen,
@@ -1196,7 +1306,8 @@ class WP81SettingsView(
         pivot.pivotStyle = true
         val order = listOf(
             Category.THEME, Category.TILES, Category.ICONS, Category.WALLPAPER, null,
-            Category.SEARCH, Category.APP_LIST, Category.BROWSER, Category.FILES, Category.BACKUP,
+            Category.SEARCH, Category.APP_LIST, Category.BROWSER, Category.FILES,
+            Category.PERMISSIONS, Category.BACKUP,
         )
         for (c in order) {
             if (c == null) {
@@ -1235,6 +1346,7 @@ class WP81SettingsView(
     private fun onCategoryShown(category: Category) {
         shownCategory = category
         if (category == Category.SEARCH) refreshSearchRows()
+        if (category == Category.PERMISSIONS) refreshPermissions()
         if (category == Category.ICONS) {
             iconAppsColumn.removeAllViews()
             iconAppsColumn.addView(iconAppsLoading, wide())
@@ -1611,6 +1723,9 @@ class WP81SettingsView(
      */
     fun onOpened() {
         setAccentExpanded(false)
+        // Read here rather than handed in by whoever opened the page: settings opens from
+        // several places, and the one that forgot to say left the slider at the far left.
+        setAnimationSpeed(MetroMotion.slider)
         // Back to the first page, scrolled to the top, every time settings is opened.
         pivot.goTo(0, false)
         onCategoryShown(Category.THEME)
@@ -2162,6 +2277,7 @@ class WP81SettingsView(
             }
         }
         for (row in categoryRows.values) row.repaint()
+        for ((row, _) in permissionRows) row.repaint()
         appListSearchRow.repaint()
         photoTileVideosRow.repaint()
         blurLabel.setTextColor(p.accent)
@@ -2205,10 +2321,16 @@ class WP81SettingsView(
         autoBackupRow.repaint()
         restoreFromDriveRow.repaint()
         restoreFromFileRow.repaint()
+        saveStartStyleRow.repaint()
+        loadStartStyleRow.repaint()
+        shareStartStyleRow.repaint()
+        shareBackupRow.repaint()
         repaintCountRows()
         repaintColumnRows()
         blurSlider.applyPalette(p)
         dimSlider.applyPalette(p)
+        animationSpeedSlider.applyPalette(p)
+        animationSpeedValue.setTextColor(p.foreground)
         repaintThemeRows()
         repaintAccentSwatches()
         repaintWallpaperTiles()
@@ -2263,6 +2385,7 @@ class WP81SettingsView(
         FILES("files & photos", "what the photos tile shows"),
         APP_LIST("app list", "open straight into search"),
         SEARCH("search", "search engine, ai apps, results order"),
+        PERMISSIONS("permissions", "what this launcher may use, and what each is for"),
         BACKUP("backup", "keep a copy of your settings, and put one back")
     }
 

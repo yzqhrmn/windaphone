@@ -27,6 +27,14 @@ object TiltEffect {
      */
     interface Target {
         fun restingScale(): Float
+
+        /**
+         * Whether the view is in the middle of a turn of its own - a live tile flipping.
+         * The tilt then keeps its hands off rotationX, which the turn is driving; the two
+         * fighting over it stopped a flip started by a short swipe a quarter of the way
+         * round while the face still changed.
+         */
+        fun isTurning(): Boolean = false
     }
 
     /** Maximum edge rotation, in degrees. WP tilts subtly; past ~12 it reads as a flip. */
@@ -74,6 +82,7 @@ object TiltEffect {
 
     private fun tilt(v: View, x: Float, y: Float) {
         if (v.width == 0 || v.height == 0) return
+        if (isTurning(v)) return
 
         // -1..1 from the centre of the view.
         val dx = ((x / v.width) * 2f - 1f).coerceIn(-1f, 1f)
@@ -115,11 +124,13 @@ object TiltEffect {
      * the spring is already aimed at the size the view was before the tap. Setting the
      * scale from under a running animation loses; re-settling re-aims it.
      */
+    private fun isTurning(v: View): Boolean = (v as? Target)?.isTurning() == true
+
     fun settle(v: View) {
         val resting = restingScaleOf(v)
         v.animate().cancel()
         v.animate()
-            .rotationX(0f)
+            .apply { if (!isTurning(v)) rotationX(0f) }
             .rotationY(0f)
             .scaleX(resting)
             .scaleY(resting)

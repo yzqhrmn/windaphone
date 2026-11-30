@@ -72,6 +72,14 @@ class UserDictionary private constructor(private val file: File) {
     @Volatile
     private var blockedPairs: Set<String> = emptySet()
 
+    /**
+     * Words added on purpose - from the bar's book, or typed into the dictionary page.
+     *
+     * Kept apart from what was merely seen typed, because they are a different promise: they
+     * are never pruned for being rare, and they are what the dictionary page lists first.
+     */
+    private val added = HashSet<String>()
+
     private val dirty = AtomicBoolean(false)
     private val writer = Executors.newSingleThreadExecutor { runnable ->
         Thread(runnable, "wp81-keyboard-dictionary").apply { isDaemon = true }
@@ -201,6 +209,45 @@ class UserDictionary private constructor(private val file: File) {
         dirty.set(true)
     }
 
+    /**
+     * Adds [word] on purpose: known from now on, never corrected away, never pruned, and taken
+     * back out of the bin if it was in there.
+     */
+    @Synchronized
+    fun addWord(word: String): Boolean {
+        val key = word.trim().lowercase()
+        if (!worthLearning(key)) return false
+        words[key] = maxOf(words[key] ?: 0, ADDED_COUNT)
+        added.add(key)
+        if (key in blockedWords) blockedWords = blockedWords - key
+        dirty.set(true)
+        return true
+    }
+
+    /** Takes [word] out of the dictionary page's list and stops it being offered. */
+    @Synchronized
+    fun removeWord(word: String) {
+        added.remove(word.lowercase())
+        forgetWord(word)
+    }
+
+    /** Whether [word] was added on purpose rather than picked up from typing. */
+    @Synchronized
+    fun isAdded(word: String): Boolean = word.lowercase() in added
+
+    /** Every word known, added ones first, then by how often each was typed. */
+    @Synchronized
+    fun allWords(): List<Pair<String, Int>> =
+        words.entries
+            .sortedWith(compareByDescending<Map.Entry<String, Int>> { it.key in added }
+                .thenByDescending { it.value }
+                .thenBy { it.key })
+            .map { it.key to it.value }
+
+    /** The words added on purpose, for a keyboard settings file. */
+    @Synchronized
+    fun addedWords(): List<String> = added.sorted()
+
     /** Whether anything was ever learned about [word], so the bin can say what it did. */
     @Synchronized
     fun knowsAnythingAbout(word: String, after: String?): Boolean {
@@ -217,8 +264,11 @@ class UserDictionary private constructor(private val file: File) {
     /** Drops the least-used half when the map has grown past twice its keeping size. */
     private fun prune() {
         val keep = words.entries.sortedByDescending { it.value }.take(MAX_WORDS)
+            .associate { it.key to it.value }
+        val kept = words.filterKeys { it in added }
         words.clear()
-        for (entry in keep) words[entry.key] = entry.value
+        words.putAll(keep)
+        words.putAll(kept)
     }
 
     private fun weigh(count: Int): Int =
@@ -273,6 +323,7 @@ class UserDictionary private constructor(private val file: File) {
                     // what lets these two be added to a file an older build wrote - and what
                     // lets that older build go on reading a file this one wrote.
                     parts.size == 2 && parts[0] == "x" -> loadedBlockedWords.add(parts[1])
+                    parts.size == 2 && parts[0] == "a" -> added.add(parts[1])
                     parts.size == 3 && parts[0] == "y" ->
                         loadedBlockedPairs.add(parts[1] + "\t" + parts[2])
                 }
@@ -283,6 +334,7 @@ class UserDictionary private constructor(private val file: File) {
             // nothing else.
             words.clear()
             pairs.clear()
+            added.clear()
             loadedBlockedWords.clear()
             loadedBlockedPairs.clear()
         }
@@ -329,6 +381,12 @@ class UserDictionary private constructor(private val file: File) {
             .sortedByDescending { it.value }
             .take(MAX_WORDS)
             .forEach { text.append("w\t").append(it.key).append('\t').append(it.value).append('\n') }
+        // Added words past the cap still have to be written, or they would not survive a restart.
+        for (word in added) {
+            val count = words[word] ?: continue
+            text.append("w\t").append(word).append('\t').append(count).append('\n')
+            text.append("a\t").append(word).append('\n')
+        }
 
         // Written before the pairs, which are the part that gets truncated at MAX_PAIRS: a
         // block the user asked for must not be the thing that falls off the end of the file.
@@ -348,11 +406,20 @@ class UserDictionary private constructor(private val file: File) {
 
     companion object {
 
-        fun open(context: Context): UserDictionary {
-            // See the class note: this directory, and not filesDir, because the default
-            // backup configuration would copy filesDir to the cloud.
-            val file = File(context.noBackupFilesDir, "keyboard-learned.txt")
-            return UserDictionary(file).apply { load() }
+        @Volatile
+        private var shared: UserDictionary? = null
+
+        /**
+         * The one copy in this process. The keyboard and its settings page both live in the
+         * `:keyboard` process, and two copies would each write the file over the other's changes.
+         */
+        fun open(context: Context): UserDictionary = shared ?: synchronized(this) {
+            shared ?: run {
+                // See the class note: this directory, and not filesDir, because the default
+                // backup configuration would copy filesDir to the cloud.
+                val file = File(context.applicationContext.noBackupFilesDir, "keyboard-learned.txt")
+                UserDictionary(file).apply { load() }.also { shared = it }
+            }
         }
 
         /** For tests, which have no Context and want a file they chose. */
@@ -365,6 +432,9 @@ class UserDictionary private constructor(private val file: File) {
 
         /** How many things the bin remembers. Nobody throws away five hundred suggestions. */
         private const val MAX_BLOCKED = 500
+
+        /** What a word added on purpose counts as: as if it had been typed this many times. */
+        private const val ADDED_COUNT = 5
 
         /**
          * How a learned word is weighed against the shipped dictionary's 1-255.

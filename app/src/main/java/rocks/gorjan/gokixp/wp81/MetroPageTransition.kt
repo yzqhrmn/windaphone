@@ -47,7 +47,7 @@ class MetroPageTransition(private val page: View) {
         page.animate()
             .rotationY(0f)
             .alpha(1f)
-            .setDuration(IN_MS)
+            .setDuration(MetroMotion.ms(IN_MS))
             .setInterpolator(DecelerateInterpolator())
             .start()
     }
@@ -68,7 +68,7 @@ class MetroPageTransition(private val page: View) {
         page.animate()
             .rotationY(OUT_DEGREES)
             .alpha(0f)
-            .setDuration(OUT_MS)
+            .setDuration(MetroMotion.ms(OUT_MS))
             .setInterpolator(AccelerateInterpolator())
             .withEndAction {
                 // Another transition started while this one was leaving: the page on

@@ -268,7 +268,16 @@ class KeyView(
 
     private val bounds = Rect()
 
-    private val labelFont = ResourcesCompat.getFont(context, R.font.segoeui_semibold)
+    private var labelFont = ResourcesCompat.getFont(context, R.font.segoeui_semibold)
+
+    /** The face of the letters, as a font resource: how bold they are is a setting. */
+    var letterFont: Int = R.font.segoeui_semibold
+        set(value) {
+            if (field == value) return
+            field = value
+            labelFont = ResourcesCompat.getFont(context, value)
+            invalidate()
+        }
     private val hintFont = ResourcesCompat.getFont(context, R.font.segoeui_regular)
 
     /**
@@ -404,9 +413,52 @@ class KeyView(
     /** When the finger went down, to tell a flick from a deliberate drag. */
     private var downAt = 0L
 
+    /**
+     * This key's letter has already been typed - by the next key going down before this
+     * one came up - so its own release types nothing. See [heldLetter].
+     */
+    private var typedEarly = false
+
+    /**
+     * Types this key's letter now, because another key has gone down while it was still held.
+     *
+     * Fast typing overlaps: the second thumb lands before the first has lifted, and the first
+     * may lift *after* the second. Typing on release put those two letters in the order the
+     * thumbs came up - "teh" for "the". The order a person means is the order they pressed,
+     * so the moment the next key arrives the one before it is settled. A key whose hold has
+     * already fired is left alone: that thumb is choosing from its row of alternates.
+     */
+    private fun typeEarly() {
+        if (typedEarly || longPressFired || sliding) return
+        typedEarly = true
+        cancelHold()
+        light(false)
+        listener?.onKeyUp(this)
+    }
+
+    /**
+     * Whether a release lands close enough to this key to still be meant for it.
+     *
+     * A thumb rolls as it lifts. Requiring the release to land exactly inside the key threw
+     * away every letter whose finger came up a millimetre over the edge - silently, which
+     * is the worst kind of mistake to have to find. Half a key's size past any edge still
+     * counts; a finger dragged further than that was taken off on purpose.
+     */
+    private fun nearby(event: MotionEvent): Boolean {
+        val reachX = width * RELEASE_REACH
+        val reachY = height * RELEASE_REACH
+        return event.x >= -reachX && event.y >= -reachY &&
+            event.x <= width + reachX && event.y <= height + reachY
+    }
+
     override fun onTouchEvent(event: MotionEvent): Boolean {
         when (event.actionMasked) {
             MotionEvent.ACTION_DOWN -> {
+                // Whatever letter is still under another finger is typed before this key
+                // does anything, so the two land in the order they were pressed.
+                heldLetter?.takeIf { it !== this }?.typeEarly()
+                heldLetter = if (key.action == null) this else null
+                typedEarly = false
                 light(true)
                 longPressFired = false
                 repeatCount = 0
@@ -434,6 +486,8 @@ class KeyView(
             }
 
             MotionEvent.ACTION_MOVE -> {
+                // Already typed by the key pressed after it: nothing left for it to do.
+                if (typedEarly) return true
                 if (key.action == Action.SPACE && caretSlide && slide(event)) return true
                 if (longPressFired) {
                     // The hold is running, so the finger is allowed to leave the key - that
@@ -450,7 +504,12 @@ class KeyView(
             }
 
             MotionEvent.ACTION_UP -> {
-                val inside = within(event)
+                if (heldLetter === this) heldLetter = null
+                if (typedEarly) {
+                    typedEarly = false
+                    return true
+                }
+                val inside = nearby(event)
                 cancelHold()
                 light(false)
                 // A quick flick along the space bar is a language switch, not a caret move:
@@ -486,6 +545,8 @@ class KeyView(
             }
 
             MotionEvent.ACTION_CANCEL -> {
+                if (heldLetter === this) heldLetter = null
+                typedEarly = false
                 cancelHold()
                 light(false)
                 sliding = false
@@ -979,6 +1040,16 @@ class KeyView(
     }
 
     companion object {
+        /**
+         * The letter key a finger is on right now, if any - the one the next key down types
+         * first. See [typeEarly]. One for the whole keyboard: it is a question about the
+         * order of fingers, not about any one key.
+         */
+        private var heldLetter: KeyView? = null
+
+        /** How far past a key's edge, as a share of its size, a release still types it. */
+        private const val RELEASE_REACH = 0.5f
+
 
         /** The two greys, as the alpha that produces them over black. See [fillFor]. */
         const val LETTER_FILL_ALPHA = 0.200f      // #333333 on Dark

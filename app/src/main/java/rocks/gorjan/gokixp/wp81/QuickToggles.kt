@@ -63,6 +63,30 @@ internal object QuickToggles {
         false
     }
 
+    /**
+     * Where eye comfort is switched: Display settings, where Samsung's switch is.
+     *
+     * It cannot be flipped from here. `blue_light_filter` is a private system key, and
+     * Android refuses it to any app targeting API 23+ - "You cannot change private secure
+     * settings" - even one holding WRITE_SECURE_SETTINGS; only system and the adb shell
+     * may write it. Eye comfort's own page cannot be opened either: it is guarded by a
+     * Samsung-only permission.
+     */
+    fun eyeComfortIntent(): Intent = Intent(Settings.ACTION_DISPLAY_SETTINGS)
+
+    /**
+     * Where dark mode is switched. It cannot be switched from here: Android locks the
+     * night mode to system apps (MODIFY_DAY_NIGHT_MODE is not grantable, even over adb),
+     * and the stored setting is only read at boot. So this is the dark theme page -
+     * Samsung sends it to the top of Display, where the Light/Dark choice is.
+     */
+    fun darkModeIntent(context: Context): Intent {
+        // Settings.ACTION_DARK_THEME_SETTINGS is hidden from the SDK; the action is public.
+        val dark = Intent("android.settings.DARK_THEME_SETTINGS")
+        return if (dark.resolveActivity(context.packageManager) != null) dark
+        else Intent(Settings.ACTION_DISPLAY_SETTINGS)
+    }
+
     fun darkModeOn(context: Context): Boolean =
         (context.resources.configuration.uiMode and Configuration.UI_MODE_NIGHT_MASK) ==
             Configuration.UI_MODE_NIGHT_YES

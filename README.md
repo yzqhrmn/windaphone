@@ -19,6 +19,8 @@ It is the sibling of [Windows Launcher](https://github.com/jovanovski/windowslau
 - App tiles carry notification counts and the latest line the app posted, if you give the launcher notification access.
 - A colour per tile or one accent for all of them, folders made by holding one tile over another, and a hidden set for the tiles you want off the wall but not off the phone.
 - Third-party apps get a flat white glyph where they ship a themed (monochrome) icon or a notification silhouette, and their own artwork where they don't - which is what a real WP8.1 Start screen looked like.
+- Swipe sideways across the News tile for the next story; the tile turns all the way over to show it, however short the swipe.
+- Tiles turnstile off the screen when an app opens and swing back when you return, hinged on the left edge, the tapped tile going last.
 
 ### Getting around
 - Back, Start and search along the bottom, as the capacitive keys were. Holding Start opens the shell's own commands: settings, hidden tiles, refresh app list, about.
@@ -28,6 +30,7 @@ It is the sibling of [Windows Launcher](https://github.com/jovanovski/windowslau
 ### Look
 - Twenty accent colours and the dark/light background, both live settings.
 - A photo behind the tiles: 32 Lumia wallpapers are bundled, or pick your own, with optional blur and a slow drift that follows how the phone is being held.
+- An animation speed slider for the page turns and the turnstile, from slow and deliberate to brisk.
 
 ### Apps, all written from scratch on the shell's own furniture
 - **People** - the address book: everybody, their cards, and the editor that writes one. Read from and written back to the phone's own contacts, so nothing lives only inside the launcher.
@@ -50,13 +53,24 @@ A full Windows Phone keyboard, and an input method for the whole phone rather th
 - Suggestions and autocorrect from a trie speller, bigrams and the words it learns from you, with symbols on hold, an emoji panel and a clipboard.
 - GIF search, which needs [your own GIPHY key](https://developers.giphy.com/dashboard/) pasted into the keyboard's settings - one key baked into a public repo would be one key answering for every install.
 - Dictation that never leaves the phone, via Vosk: about 40 MB of model fetched on demand (Swedish is 303 MB and says so first), for the twelve languages Vosk publishes a small model for. Everything else falls back to the phone's own recogniser.
+- A raised keyboard gets a strip along its top: the globe on the left changes language, the microphone and a hide key sit on the right.
+- The cursor joystick sits on the left, by &123, or on the right, between "." and enter. The letters can be set lighter or bolder.
+- Undo, up to 30 steps back through what was typed, pasted or corrected.
+- The ">" at the end of the suggestion bar opens a row of tools - undo, clipboard, emoji, resize, settings, voice. Hold one and drag it to reorder the row.
+- Hold a suggestion to teach the keyboard: drop it on the book to add it to the dictionary, or on the bin to make it forget the word. A dictionary page in the keyboard's settings lists, searches and edits the words you added.
+- A correction you undo, or retype the original over straight away, teaches it that the word was right.
 
 ### Housekeeping
+- The Action Center: pull it down a second time to bring out the rest of the quick toggles. Eye comfort and dark mode open their own system pages, since Android lets only system apps switch them.
+- Save, load and share your settings. "Everything" is a full backup; a "Start style" carries only the look - tiles, sizes, colours, accent, background and hand-picked icons - to swap between. The keyboard's settings and learned words save and load the same way from its own settings.
 - Checks GitHub releases for a newer APK and offers to download it.
 - New and removed apps are picked up as they are installed.
 
 ## Special Permissions
 Most of what the launcher does needs nothing special. A few things do, and Android restricts them by default - especially for side-loaded apps:
+
+All of them are listed in one place, Settings → permissions, each with what it is for and what it unlocks. On first launch the launcher offers to ask for the missing ones in one go.
+
 
 - **Notification access** - the counts and lines on the tiles.
 - **All files access** - the Files app.

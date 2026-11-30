@@ -677,7 +677,10 @@ class StartScreenView(
             // Declined rather than handled, which is what makes it a tap: an unhandled
             // long press is not given the system's long-press buzz, and the release still
             // lands as a click - and the click already moves the selection.
-            if (isEditMode && editingView !== view) return@setOnLongClickListener false
+            // A hold on another tile while one is selected hands the selection over, so
+            // several tiles can be arranged in a row without leaving edit mode. What was
+            // done to the first is written down before the second is picked up.
+            if (isEditMode && editingView !== view) commit()
             // One continuous gesture: the press selects the tile *and* picks it up, so it
             // can be dragged straight away rather than being put down and grabbed again.
             enterEditMode(view)
@@ -950,7 +953,8 @@ class StartScreenView(
         val folderId = openFolderId
         playTurnstileOut(
             at,
-            gone = { if (openFolderId == folderId) closeFolder(animated = false) }
+            gone = { if (openFolderId == folderId) closeFolder(animated = false) },
+            last = view
         ) { open() }
     }
 
@@ -1459,6 +1463,16 @@ class StartScreenView(
         // The wall stands back rather than the tile shrinking: the one being arranged is
         // the one that should be whole. See TileView.setDimmed.
         forEachTileView { it.setDimmed(it !== view) }
+        // A tile taken over from another selection was standing back - faded, shrunk and
+        // drifting - and its fade back up would still be running when the drag's lift
+        // starts on it, leaving it half-dimmed, off its place and with its handles cut
+        // off. It is snapped whole at once instead.
+        view.animate().cancel()
+        view.alpha = 1f
+        view.scaleX = 1f
+        view.scaleY = 1f
+        view.translationX = 0f
+        view.translationY = 0f
         // And comes back into focus while it is being arranged, even with a folder open.
         // The wall and the folder in it are one surface to drag on - a tile is filed by
         // being carried across the band's edge - and half of that surface being a smear
@@ -3187,7 +3201,18 @@ class StartScreenView(
      * down, and the tiles also come in from the left - the rotation alone reads as tiles
      * turning on the spot, and the phone's did not turn, they arrived.
      */
+    /**
+     * Whether the wall has been turned away by [playTurnstileOut] and not brought back.
+     *
+     * A page the shell opens over Start - settings, from its tile - leaves Start visible
+     * underneath, so nothing that waits for Start to become visible ever brings the tiles
+     * back. Whatever closes such a page asks this instead. See WP81Shell.closeSettings.
+     */
+    var isTurnedOut = false
+        private set
+
     fun playEntrance() {
+        isTurnedOut = false
         // Whatever the wall was doing when it went away, it is not doing it now. A pull
         // that was still springing back leaves the whole column shifted - which is a wall
         // that looks scrolled and cannot be scrolled back, because the offset is a
@@ -3196,35 +3221,87 @@ class StartScreenView(
         applyPull(0f)
         forEachTileView { it.resetAnimationState() }
 
-        val slide = ENTRANCE_OFFSET_DP * resources.displayMetrics.density
-        for (i in 0 until grid.childCount) {
-            val child = grid.getChildAt(i)
+        val wall = turnstileWall(last = null)
+        for ((i, child) in wall.order.withIndex()) {
             child.animate().cancel()
-            child.cameraDistance = CAMERA_DISTANCE * resources.displayMetrics.density
-            child.pivotX = 0f
-            // From whatever height is known: the entrance can run before the wall has been
-            // measured, and half of nothing is a pivot on the tile's top edge that outlives
-            // the animation. See TileView.hingeOnMiddle.
-            child.pivotY = (if (child.height > 0) child.height else child.measuredHeight) / 2f
-            child.rotationY = TURNSTILE_DEGREES
-            child.translationX = -slide
-            // Cleared, not left alone: the turnstile out carries every tile up as well as
-            // left, and an entrance that only put the horizontal offset back left the
-            // whole wall drawn a few dozen pixels high - which reads as a Start screen
-            // scrolled down that cannot be scrolled back, because it is a translation and
-            // not a scroll position.
+            child.translationX = 0f
+            // Cleared, not left alone: an older turnstile out carried every tile up as well
+            // as left, and an entrance that left that offset in place drew the wall a few
+            // dozen pixels high - a Start screen that looks scrolled and cannot be scrolled
+            // back, because it is a translation and not a scroll position.
             child.translationY = 0f
+            hingeOnWall(child, wall)
+            child.rotationY = TURNSTILE_DEGREES
+            // Hidden until its own turn starts, then whole: the phone's tiles did not fade
+            // in, they swung in from edge-on, fully there the moment they were visible.
             child.alpha = 0f
             child.animate()
                 .rotationY(0f)
-                .translationX(0f)
-                .translationY(0f)
-                .alpha(1f)
-                .setStartDelay(i * ENTRANCE_STAGGER_MS)
-                .setDuration(TURNSTILE_IN_MS)
+                .setStartDelay(MetroMotion.ms(i * ENTRANCE_STAGGER_MS))
+                .setDuration(MetroMotion.ms(TURNSTILE_IN_MS))
                 .setInterpolator(DecelerateInterpolator())
+                .withStartAction { child.alpha = 1f }
                 .start()
         }
+        // Off the screen: nobody can see them arrive, so they are simply put back.
+        for (child in wall.offscreen) {
+            child.animate().cancel()
+            child.rotationY = 0f
+            child.translationX = 0f
+            child.translationY = 0f
+            child.alpha = 1f
+        }
+    }
+
+    /**
+     * The tiles a turnstile moves, in the order it moves them, and the line they turn about.
+     *
+     * Measured off a Lumia: the wall turns as one door hinged on the left edge of the screen,
+     * not as a row of doors each hinged on its own tile. A tile at the far right sweeps the
+     * widest arc and one by the edge barely moves. Bottom row first, then up; the tile that
+     * was tapped goes last, on its own. Tiles scrolled off the screen are left out of the
+     * order so they cannot hold the launch up.
+     */
+    private class TurnstileWall(
+        val order: List<View>,
+        val offscreen: List<View>,
+        val axisX: Int,
+        val middleY: Int
+    )
+
+    private fun turnstileWall(last: View?): TurnstileWall {
+        val here = IntArray(2).also { getLocationOnScreen(it) }
+        val top = here[1]
+        val bottom = top + height
+        val placed = mutableListOf<Triple<View, Int, Int>>()
+        val offscreen = mutableListOf<View>()
+        val at = IntArray(2)
+        for (i in 0 until grid.childCount) {
+            val child = grid.getChildAt(i)
+            if (child === last) continue
+            child.getLocationOnScreen(at)
+            // Read without the tile's own transforms: a tile caught mid-turn reports where
+            // its turned shape is, not where it sits.
+            val y = at[1] - child.translationY.toInt()
+            val h = if (child.height > 0) child.height else child.measuredHeight
+            if (y + h <= top || y >= bottom || child.visibility != VISIBLE) offscreen += child
+            else placed += Triple(child, y, at[0] - child.translationX.toInt())
+        }
+        // Bottom first, and left to right along a row.
+        val order = placed.sortedWith(compareByDescending<Triple<View, Int, Int>> { it.second }
+            .thenBy { it.third }).map { it.first }.toMutableList()
+        if (last != null) order += last
+        return TurnstileWall(order, offscreen, here[0], top + height / 2)
+    }
+
+    /** Hinges [child] on the wall's line: the screen's left edge, at the screen's middle. */
+    private fun hingeOnWall(child: View, wall: TurnstileWall) {
+        val at = IntArray(2).also { child.getLocationOnScreen(it) }
+        val x = at[0] - child.translationX.toInt()
+        val y = at[1] - child.translationY.toInt()
+        child.cameraDistance = CAMERA_DISTANCE * resources.displayMetrics.density
+        child.pivotX = (wall.axisX - x).toFloat()
+        child.pivotY = (wall.middleY - y).toFloat()
     }
 
     /**
@@ -3233,29 +3310,41 @@ class StartScreenView(
      * early, so that what is opening and the wall leaving are one movement - and [gone]
      * once the last tile has actually gone.
      */
-    fun playTurnstileOut(at: Float = LAUNCH_AT, gone: (() -> Unit)? = null, after: () -> Unit) {
+    fun playTurnstileOut(
+        at: Float = LAUNCH_AT,
+        gone: (() -> Unit)? = null,
+        last: View? = null,
+        after: () -> Unit
+    ) {
         if (grid.childCount == 0) { after(); gone?.invoke(); return }
-        val slide = TURNSTILE_OUT_OFFSET_DP * resources.displayMetrics.density
+        isTurnedOut = true
+        val wall = turnstileWall(last)
         var maxEnd = 0L
-        for (i in 0 until grid.childCount) {
-            val child = grid.getChildAt(i)
+        for ((i, child) in wall.order.withIndex()) {
             child.animate().cancel()
-            child.pivotX = 0f
-            child.pivotY = (if (child.height > 0) child.height else child.measuredHeight) / 2f
-            child.cameraDistance = CAMERA_DISTANCE * resources.displayMetrics.density
-            val delay = i * TURNSTILE_STAGGER_MS
-            maxEnd = maxOf(maxEnd, delay + TURNSTILE_MS)
+            child.translationX = 0f
+            child.translationY = 0f
+            child.alpha = 1f
+            hingeOnWall(child, wall)
+            // The tapped tile waits a beat longer than its place in the order, so it is
+            // seen to leave on its own after the rest of the wall.
+            val delay = MetroMotion.ms(
+                i * TURNSTILE_STAGGER_MS + if (child === last) TAPPED_LAST_MS else 0L)
+            maxEnd = maxOf(maxEnd, delay + MetroMotion.ms(TURNSTILE_MS))
+            // Whole until it is edge-on. Fading on the way round made the tiles go before
+            // they had turned - the phone's stayed solid and vanished by turning away.
             child.animate()
-                .rotationY(-TURNSTILE_DEGREES)
-                // Away from the app that is opening: up and to the left, so the wall reads
-                // as being left behind rather than as closing.
-                .translationX(-slide)
-                .translationY(-slide)
-                .alpha(0f)
+                .rotationY(-TURNSTILE_OUT_DEGREES)
                 .setStartDelay(delay)
-                .setDuration(TURNSTILE_MS)
+                .setDuration(MetroMotion.ms(TURNSTILE_MS))
                 .setInterpolator(android.view.animation.AccelerateInterpolator())
+                .withEndAction { child.alpha = 0f }
                 .start()
+        }
+        for (child in wall.offscreen) {
+            child.animate().cancel()
+            child.rotationY = -TURNSTILE_OUT_DEGREES
+            child.alpha = 0f
         }
         // How far into the turn whatever is opening is asked for. See [launchWithTurnstile]:
         // the wall clearing and an app arriving are one movement, and where the system has
@@ -3269,6 +3358,7 @@ class StartScreenView(
 
     /** Restores tiles after a [playTurnstileOut], e.g. on returning to Start. */
     fun resetTurnstile() {
+        isTurnedOut = false
         for (i in 0 until grid.childCount) {
             val child = grid.getChildAt(i)
             child.animate().cancel()
@@ -3557,6 +3647,12 @@ class StartScreenView(
         private const val TURNSTILE_STAGGER_MS = 20L
         private const val TURNSTILE_MS = 147L
         private const val TURNSTILE_DEGREES = 80f
+
+        /** How far the wall turns on the way out: all the way to edge-on. */
+        private const val TURNSTILE_OUT_DEGREES = 90f
+
+        /** The extra wait before the tapped tile follows the rest of the wall out. */
+        private const val TAPPED_LAST_MS = 60L
 
         /**
          * How long [scrollToEnd] will wait for the wall to be on screen and measured.

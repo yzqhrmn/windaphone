@@ -326,6 +326,7 @@ class WP81Shell(
             field = value
             if (!value) tuckNavBar(false)
             applyNavBarInset()
+            scheduleIdleHide()
         }
 
     private var navBarTucked = false
@@ -340,10 +341,32 @@ class WP81Shell(
         else if (scrollRun < -threshold) tuckNavBar(false)
     }
 
+    /**
+     * Puts the keys away once nobody has touched the screen for a few seconds.
+     *
+     * Part of the same switch as hiding on scroll: with it on the pages already run under
+     * the keys, so taking them away moves nothing - the lowest rows were beneath them all
+     * along and are simply uncovered.
+     */
+    private val idleHide = Runnable { if (navBarAutoHide && navBarShown) tuckNavBar(true) }
+
+    private fun scheduleIdleHide() {
+        removeCallbacks(idleHide)
+        if (navBarAutoHide && navBarShown && !navBarTucked) postDelayed(idleHide, AUTO_HIDE_IDLE_MS)
+    }
+
+    /**
+     * A touch that brought the keys back from where they are about to appear, and so is
+     * kept from whatever was under them: it was aimed at keys that were not there yet.
+     */
+    private var swallowingReveal = false
+
     /** Slides the keys off the bottom edge, or back. */
     fun tuckNavBar(tuck: Boolean) {
+        if (!tuck) scheduleIdleHide()
         if (navBarTucked == tuck) return
         navBarTucked = tuck
+        if (!tuck) scheduleIdleHide() else removeCallbacks(idleHide)
         navBar.animate().cancel()
         navBar.animate()
             .translationY(if (tuck) navBar.height.toFloat().coerceAtLeast(dp(WP81NavBar.HEIGHT_DP).toFloat()) else 0f)
@@ -355,6 +378,32 @@ class WP81Shell(
     private var edgeSwipeFromY = -1f
 
     override fun dispatchTouchEvent(ev: MotionEvent): Boolean {
+        if (navBarAutoHide && navBarShown) {
+            when (ev.actionMasked) {
+                MotionEvent.ACTION_DOWN -> {
+                    removeCallbacks(idleHide)
+                    if (navBarTucked) {
+                        // The first touch brings the keys back. One that lands on the strip
+                        // they come back to is theirs alone; anywhere else it carries on to
+                        // what it was meant for.
+                        val onStrip = ev.y >= height - dp(WP81NavBar.HEIGHT_DP)
+                        tuckNavBar(false)
+                        removeCallbacks(idleHide)
+                        if (onStrip) {
+                            swallowingReveal = true
+                            return true
+                        }
+                    }
+                }
+                MotionEvent.ACTION_UP, MotionEvent.ACTION_CANCEL -> scheduleIdleHide()
+            }
+            if (swallowingReveal) {
+                if (ev.actionMasked == MotionEvent.ACTION_UP ||
+                    ev.actionMasked == MotionEvent.ACTION_CANCEL
+                ) swallowingReveal = false
+                return true
+            }
+        }
         if (navBarAutoHide && navBarTucked) {
             when (ev.actionMasked) {
                 // Above Android's own gesture zone, so a swipe from the very edge still
@@ -397,6 +446,7 @@ class WP81Shell(
         if (!shown) { navBarTucked = false; navBar.translationY = 0f }
         navBar.visibility = if (shown) VISIBLE else GONE
         applyNavBarInset()
+        scheduleIdleHide()
     }
 
     private fun applyNavBarInset() {
@@ -685,11 +735,23 @@ class WP81Shell(
         // page the user is on their way to, not the one on its way out.
         settingsTransition.playOut()
         refreshNavMode()
+        bringWallBack()
     }
 
     fun closeFolder() {
         folderPage.hide()
         refreshNavMode()
+        bringWallBack()
+    }
+
+    /**
+     * The tiles come back if opening the page turned them away. A tile that opens a page of
+     * the shell's own - settings, a folder - clears the wall first like any launch, and the
+     * page then sits over a Start that never stopped being visible, so the entrance that
+     * normally brings the wall back never runs. Back from it left an empty Start.
+     */
+    private fun bringWallBack() {
+        if (startScreen.isTurnedOut && !programOnScreen) startScreen.playEntrance()
     }
 
     /**
@@ -1026,6 +1088,9 @@ class WP81Shell(
     companion object {
         /** How far a scroll must run one way before the keys follow it. */
         private const val AUTO_HIDE_SCROLL_DP = 24
+
+        /** How long the keys wait untouched before they go. */
+        private const val AUTO_HIDE_IDLE_MS = 3000L
 
         /** Where a swipe up must start, measured from the bottom edge, to bring them back. */
         private const val AUTO_HIDE_EDGE_DP = 72

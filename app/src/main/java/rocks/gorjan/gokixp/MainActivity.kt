@@ -299,6 +299,50 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             }.start()
         }
 
+    /** Where the user chose to save Start's look. Snapshotted at write time, as above. */
+    private val startStyleExportLauncher =
+        registerForActivityResult(CreateDocument(BACKUP_MIME)) { uri: Uri? ->
+            val target = uri ?: return@registerForActivityResult
+            // Saved first so the file holds the tiles as they are on screen right now.
+            saveDesktopIcons()
+            Thread {
+                val failure = try {
+                    val json = StartStyle.snapshot(this)
+                    contentResolver.openOutputStream(target)?.use { it.write(json.toByteArray()) }
+                        ?: throw java.io.IOException("Nothing would open that file for writing")
+                    null
+                } catch (e: Exception) {
+                    Log.e("MainActivity", "Could not write the Start style", e)
+                    e.message ?: "the file could not be written"
+                }
+                runOnUiThread {
+                    showNotification(
+                        "Start style",
+                        if (failure == null) "Your Start style was saved to that file"
+                        else "Could not save: $failure"
+                    )
+                }
+            }.start()
+        }
+
+    /** A Start style file the user picked, read and then confirmed before it is applied. */
+    private val startStyleImportLauncher =
+        registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
+            val source = uri ?: return@registerForActivityResult
+            Thread {
+                val json = try {
+                    contentResolver.openInputStream(source)?.use { it.bufferedReader().readText() }
+                } catch (e: Exception) {
+                    Log.e("MainActivity", "Could not read the Start style file", e)
+                    null
+                }
+                runOnUiThread {
+                    if (json == null) showNotification("Start style", "That file could not be read")
+                    else confirmStartStyle(json)
+                }
+            }.start()
+        }
+
     /** A backup file the user picked, read and then offered back to them to confirm. */
     private val backupImportLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
@@ -704,6 +748,10 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
          * See liftWP81Overlays.
          */
         private const val RECENTS_ELEVATION_DP = 55f
+
+        /** Above floating_windows_container's 50dp, under the switcher. See liftWP81Overlays. */
+        private const val ACTION_CENTER_ELEVATION_DP = 52f
+        private const val MENU_ELEVATION_DP = 53f
         private const val TOAST_ELEVATION_DP = 60f
 
         /** Icons handed to the picker per batch, so the grid fills as it decodes. */
@@ -813,6 +861,8 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
 
         /** Anything asked for from the welcome app's permissions page. */
         private const val WELCOME_PERMISSION_REQUEST_CODE = 1010
+        private const val ALL_PERMISSIONS_REQUEST_CODE = 1011
+        private const val KEY_PERMISSIONS_ASKED = "wp81_permissions_asked"
 
         /** That the out-of-box Start screen has been laid out. See seedDefaultWallIfFirstRun. */
         private const val KEY_DEFAULT_WALL_SEEDED = "wp81_default_wall_seeded"
@@ -1167,6 +1217,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         Handler(Looper.getMainLooper()).postDelayed({
             showWelcomeScreenIfNeeded()
             announceRestoreIfJustDone()
+            askForPermissionsOnFirstRun()
         }, 1000) // Delay to ensure UI is fully loaded
     }
     
@@ -3850,32 +3901,28 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * a keyboard that is installed and not enabled looks like a keyboard that is missing.
      */
     private fun launcherPermissions(): List<rocks.gorjan.gokixp.apps.welcome.WelcomeApp.Permission> {
-        fun runtime(name: String, why: String, vararg perms: String) =
+        fun granted(perm: String) = androidx.core.content.ContextCompat.checkSelfPermission(
+            this, perm) == PackageManager.PERMISSION_GRANTED
+
+        fun runtime(name: String, why: String, grants: String, vararg perms: String) =
             rocks.gorjan.gokixp.apps.welcome.WelcomeApp.Permission(
                 name = name,
                 why = why,
-                isOn = {
-                    perms.all {
-                        androidx.core.content.ContextCompat.checkSelfPermission(this, it) ==
-                            PackageManager.PERMISSION_GRANTED
-                    }
-                },
+                grants = grants,
+                runtime = perms.toList(),
+                isOn = { perms.all { granted(it) } },
                 onTap = {
                     // Already granted: Android will not ask again, so the only way to
                     // change it is its own page for this app.
-                    if (perms.all {
-                            androidx.core.content.ContextCompat.checkSelfPermission(this, it) ==
-                                PackageManager.PERMISSION_GRANTED
-                        }
-                    ) openAppSettings()
+                    if (perms.all { granted(it) }) openAppSettings()
                     else androidx.core.app.ActivityCompat.requestPermissions(
                         this, arrayOf(*perms), WELCOME_PERMISSION_REQUEST_CODE)
                 }
             )
 
-        fun screen(name: String, why: String, isOn: () -> Boolean, intent: () -> Intent) =
+        fun screen(name: String, why: String, grants: String, isOn: () -> Boolean, intent: () -> Intent) =
             rocks.gorjan.gokixp.apps.welcome.WelcomeApp.Permission(
-                name = name, why = why, isOn = isOn,
+                name = name, why = why, grants = grants, isOn = isOn,
                 onTap = {
                     try {
                         startActivity(intent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -3889,39 +3936,109 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         val list = mutableListOf<rocks.gorjan.gokixp.apps.welcome.WelcomeApp.Permission>()
 
         list += screen(
+            "Home app",
+            "Being the home screen: what the home button and gesture go back to. Without " +
+                "it Start is only an app you open.",
+            "android: default home app",
+            { isDefaultHomeApp() },
+            { Intent(Settings.ACTION_HOME_SETTINGS) }
+        )
+        list += screen(
             "Windows Phone keyboard",
-            "Type in the phone's own keyboard. It has to be switched on in Android's " +
+            "Typing with the phone's own keyboard. It has to be switched on in Android's " +
                 "keyboard list before it can be picked.",
+            "android: on-screen keyboard list",
             { isOwnKeyboardEnabled() },
             { Intent(Settings.ACTION_INPUT_METHOD_SETTINGS) }
         )
-        list += runtime("Contacts", "Faces on the People tile, and the address book in People.",
+        list += runtime("Contacts",
+            "Faces on the People tile, the address book in People, and names instead of " +
+                "numbers in Phone and Messaging. Write access is for saving and editing contacts.",
+            "android: READ_CONTACTS, WRITE_CONTACTS",
             android.Manifest.permission.READ_CONTACTS, android.Manifest.permission.WRITE_CONTACTS)
-        list += runtime("Phone", "Making and taking calls, and the call history in Phone.",
-            android.Manifest.permission.CALL_PHONE, android.Manifest.permission.READ_PHONE_STATE,
-            android.Manifest.permission.READ_CALL_LOG)
-        list += runtime("Messages", "Reading and sending texts in Messaging.",
+        list += runtime("Phone",
+            "Making calls from Phone and People, and the signal and carrier in the status bar.",
+            "android: CALL_PHONE, READ_PHONE_STATE",
+            android.Manifest.permission.CALL_PHONE, android.Manifest.permission.READ_PHONE_STATE)
+        list += runtime("Call history",
+            "The list of recent calls in Phone, and missed calls on its tile.",
+            "android: READ_CALL_LOG, WRITE_CALL_LOG",
+            android.Manifest.permission.READ_CALL_LOG, android.Manifest.permission.WRITE_CALL_LOG)
+        list += runtime("Messages",
+            "Reading, sending and receiving texts in Messaging, and the count on its tile.",
+            "android: READ_SMS, SEND_SMS, RECEIVE_SMS, RECEIVE_MMS",
             android.Manifest.permission.READ_SMS, android.Manifest.permission.SEND_SMS,
-            android.Manifest.permission.RECEIVE_SMS)
-        list += runtime("Calendar", "What the Calendar tile shows.",
-            android.Manifest.permission.READ_CALENDAR)
-        list += runtime("Location", "The weather tile and the Weather app.",
-            android.Manifest.permission.ACCESS_COARSE_LOCATION)
-        list += runtime("Photos and music", "The Photos tile, Zune's library and the file browser.",
-            android.Manifest.permission.READ_MEDIA_IMAGES,
-            android.Manifest.permission.READ_MEDIA_VIDEO,
-            android.Manifest.permission.READ_MEDIA_AUDIO)
-        list += runtime("Microphone", "Speaking instead of typing, on the keyboard.",
+            android.Manifest.permission.RECEIVE_SMS, android.Manifest.permission.RECEIVE_MMS)
+        list += runtime("Calendar",
+            "Your next appointment on the Calendar tile.",
+            "android: READ_CALENDAR, WRITE_CALENDAR",
+            android.Manifest.permission.READ_CALENDAR, android.Manifest.permission.WRITE_CALENDAR)
+        list += runtime("Location",
+            "The weather for where you are, on the Weather tile and in the Weather app. " +
+                "Nothing else reads it, and it is never sent anywhere but the weather service.",
+            "android: ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION",
+            android.Manifest.permission.ACCESS_COARSE_LOCATION,
+            android.Manifest.permission.ACCESS_FINE_LOCATION)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+            list += runtime("Photos and videos",
+                "The Photos tile, the photo viewer, and pictures in the file browser.",
+                "android: READ_MEDIA_IMAGES, READ_MEDIA_VIDEO",
+                android.Manifest.permission.READ_MEDIA_IMAGES,
+                android.Manifest.permission.READ_MEDIA_VIDEO)
+            list += runtime("Music",
+                "Zune's music library.",
+                "android: READ_MEDIA_AUDIO",
+                android.Manifest.permission.READ_MEDIA_AUDIO)
+            list += runtime("Notifications",
+                "Alarms, timers and music playback showing in Android's notification shade.",
+                "android: POST_NOTIFICATIONS",
+                android.Manifest.permission.POST_NOTIFICATIONS)
+        }
+        list += runtime("Microphone",
+            "Dictation on the keyboard, and asking Cortana by voice. Only while you are " +
+                "holding the microphone button.",
+            "android: RECORD_AUDIO",
             android.Manifest.permission.RECORD_AUDIO)
-        list += runtime("Notifications", "Alarms, timers and messages announcing themselves.",
-            android.Manifest.permission.POST_NOTIFICATIONS)
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+            list += runtime("Nearby devices",
+                "Bluetooth headsets and speakers: their names in Phone during a call, and " +
+                    "the Bluetooth mark in the status bar.",
+                "android: BLUETOOTH_CONNECT",
+                android.Manifest.permission.BLUETOOTH_CONNECT)
+        }
 
         list += screen(
             "Notification access",
-            "The counts on tiles - unread messages, missed calls - and the text a live " +
-                "tile shows.",
+            "The Action Center's notifications, the counts on tiles - unread messages, " +
+                "missed calls - and the text a live tile shows.",
+            "android: notification access (notification listener)",
             { isNotificationListenerEnabled() },
             { Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS) }
+        )
+        list += screen(
+            "Accessibility",
+            "Locking the phone with a double tap on Start, and the power menu from the " +
+                "Action Center. The service reads nothing on screen.",
+            "android: accessibility service",
+            { LockScreenAccessibilityService.isServiceEnabled() },
+            { Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS) }
+        )
+        list += screen(
+            "Modify system settings",
+            "The brightness slider and the rotation lock toggle in the Action Center.",
+            "android: WRITE_SETTINGS",
+            { Settings.System.canWrite(this) },
+            {
+                Intent(Settings.ACTION_MANAGE_WRITE_SETTINGS)
+                    .setData(Uri.fromParts("package", packageName, null))
+            }
+        )
+        list += screen(
+            "Usage access",
+            "Which apps used the battery, in the Battery app.",
+            "android: PACKAGE_USAGE_STATS",
+            { rocks.gorjan.gokixp.apps.battery.AppDrain.granted(this) },
+            { rocks.gorjan.gokixp.apps.battery.AppDrain.settingsIntent() }
         )
         // Only where the phone has the setting to point at. Before Android 12 an exact
         // alarm needed no permission at all, and asking `canScheduleExactAlarms` there is
@@ -3932,7 +4049,8 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
             list += screen(
                 "Alarms and reminders",
-                "Alarms and timers going off at the time they were set for.",
+                "Alarms and timers going off at exactly the time they were set for.",
+                "android: SCHEDULE_EXACT_ALARM",
                 {
                     getSystemService(android.app.AlarmManager::class.java)
                         ?.canScheduleExactAlarms() != false
@@ -3943,12 +4061,29 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                 }
             )
         }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+            list += screen(
+                "Full-screen alarms",
+                "An alarm or an incoming call filling the screen when the phone is locked, " +
+                    "rather than arriving as a small notification.",
+                "android: USE_FULL_SCREEN_INTENT",
+                {
+                    getSystemService(android.app.NotificationManager::class.java)
+                        ?.canUseFullScreenIntent() != false
+                },
+                {
+                    Intent(Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT)
+                        .setData(Uri.fromParts("package", packageName, null))
+                }
+            )
+        }
         // Likewise: all-files access arrived in Android 11, and before it the storage
         // permission granted at install is the whole of the answer. Same crash otherwise.
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
             list += screen(
                 "All files",
-                "Browsing the whole of storage in the file browser, rather than only media.",
+                "Browsing the whole of storage in the file browser, not only photos and music.",
+                "android: MANAGE_EXTERNAL_STORAGE",
                 { android.os.Environment.isExternalStorageManager() },
                 {
                     Intent(Settings.ACTION_MANAGE_APP_ALL_FILES_ACCESS_PERMISSION)
@@ -3960,17 +4095,80 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         // is both fewer taps and the only way that says which app is being chosen.
         list += rocks.gorjan.gokixp.apps.welcome.WelcomeApp.Permission(
             name = "Default phone app",
-            why = "Calls opening in the phone's own dialler rather than another app.",
+            why = "Calls ringing and opening in Phone rather than another dialler.",
+            grants = "android: default phone app",
             isOn = { holdsRole(android.app.role.RoleManager.ROLE_DIALER) },
             onTap = { requestDialerRole() }
         )
         list += rocks.gorjan.gokixp.apps.welcome.WelcomeApp.Permission(
             name = "Default messaging app",
-            why = "Texts arriving in Messages rather than another app.",
+            why = "Texts arriving in Messaging rather than another app.",
+            grants = "android: default SMS app",
             isOn = { holdsRole(android.app.role.RoleManager.ROLE_SMS) },
             onTap = { requestSmsRole() }
         )
         return list
+    }
+
+    /** Whether this launcher is the phone's home app. */
+    private fun isDefaultHomeApp(): Boolean = try {
+        packageManager.resolveActivity(
+            Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME),
+            PackageManager.MATCH_DEFAULT_ONLY
+        )?.activityInfo?.packageName == packageName
+    } catch (e: Exception) {
+        false
+    }
+
+    /**
+     * Asks for every runtime permission not yet granted, in one go.
+     *
+     * Android puts its prompts up one after another for a single request, so this is the
+     * whole list of yes-or-no questions at once. The rest - notification access, usage
+     * access and the like - each live on a page of Android's own and cannot be asked for
+     * from here; the permissions page lists them with a tap to each.
+     */
+    private fun requestMissingPermissions(): Boolean {
+        val missing = launcherPermissions().flatMap { it.runtime }.distinct().filter {
+            androidx.core.content.ContextCompat.checkSelfPermission(this, it) !=
+                PackageManager.PERMISSION_GRANTED
+        }
+        if (missing.isEmpty()) return false
+        androidx.core.app.ActivityCompat.requestPermissions(
+            this, missing.toTypedArray(), ALL_PERMISSIONS_REQUEST_CODE)
+        return true
+    }
+
+    /**
+     * Once, on the first start: says what the launcher would like to use, and asks.
+     *
+     * A prompt of the shell's own first rather than Android's straight away, so the
+     * questions arrive after being told why there are a dozen of them.
+     */
+    private fun askForPermissionsOnFirstRun() {
+        val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
+        if (prefs.getBoolean(KEY_PERMISSIONS_ASKED, false)) return
+        val shell = wp81Shell ?: return
+        prefs.edit { putBoolean(KEY_PERMISSIONS_ASKED, true) }
+        shell.inputDialog.confirm(
+            "permissions",
+            "Start, its tiles and its apps need some permissions to work: contacts for " +
+                "People, location for the weather, messages for Messaging, and so on. " +
+                "Android will ask for each one next. The few it cannot ask for here - " +
+                "notification access, usage access and similar - are listed with what " +
+                "each is for under settings > permissions, where everything can be " +
+                "changed later.",
+            "continue"
+        ) {
+            if (!requestMissingPermissions()) openWP81PermissionsPage()
+        }
+    }
+
+    /** Settings, opened on the permissions page. */
+    private fun openWP81PermissionsPage() {
+        val shell = wp81Shell ?: return
+        openWP81Settings()
+        shell.settingsPage.showPermissions()
     }
 
     /** Whether this launcher currently holds one of Android's app roles. */
@@ -6088,6 +6286,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         // on the welcome app's permissions page show what was actually granted, which is
         // not always what was asked for.
         welcomeAppInstance?.refresh()
+        wp81Shell?.settingsPage?.refreshPermissions()
 
         // Check for new apps when resuming and start periodic checking
         checkForNewApps()
@@ -6718,6 +6917,13 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         
         when (requestCode) {
+            // The first-run request, or "allow everything missing": the rest of the list is
+            // on the permissions page, which is shown with what was granted.
+            ALL_PERMISSIONS_REQUEST_CODE -> {
+                wp81Shell?.settingsPage?.refreshPermissions()
+                if (welcomeAppInstance == null) openWP81PermissionsPage()
+                else showNotification("Permissions", "The rest are under settings > permissions")
+            }
             // Cortana asked so that she could listen for a song. Either way the answer goes
             // straight back to her: she is the screen that put the question up, and she is
             // the one that has to say what happens next.
@@ -7501,6 +7707,33 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                 }
             )
         }
+        // The Action Center, and the menus and prompts that are drawn over it, go above the
+        // windowed programs too. Left inside the shell they sat under the windows container,
+        // so pulling the Action Center down over an open program showed the program on top
+        // of it with only the panel's edges peeking out. In the order the shell stacked them,
+        // all below the task switcher and the toast, and without shadows: they are full
+        // screen sheets, not cards.
+        for ((view, elevationDp) in listOf(
+            shell.actionCenter to ACTION_CENTER_ELEVATION_DP,
+            shell.contextMenu to MENU_ELEVATION_DP,
+            shell.colorPicker to MENU_ELEVATION_DP + 0.5f,
+            shell.inputDialog to MENU_ELEVATION_DP + 1f
+        )) {
+            val old = view.layoutParams as? ViewGroup.MarginLayoutParams
+            (view.parent as? ViewGroup)?.removeView(view)
+            view.elevation = elevationDp * density
+            view.outlineProvider = null
+            root.addView(
+                view,
+                RelativeLayout.LayoutParams(
+                    RelativeLayout.LayoutParams.MATCH_PARENT,
+                    RelativeLayout.LayoutParams.MATCH_PARENT
+                ).apply {
+                    // The Action Center starts under the status strip; keep where it was.
+                    topMargin = old?.topMargin ?: 0
+                }
+            )
+        }
     }
 
 
@@ -7508,6 +7741,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         Log.d("MainActivity", "Applying Windows Phone 8.1 theme")
 
         val palette = rocks.gorjan.gokixp.wp81.WP81Palette.from(themeManager)
+        rocks.gorjan.gokixp.wp81.MetroMotion.setSpeed(themeManager.getWP81AnimationSpeed())
 
         val mainBackground = findViewById<RelativeLayout>(R.id.main_background)
         mainBackground?.setBackgroundColor(palette.background)
@@ -8555,7 +8789,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         panel.onClearAll = { NotificationListenerService.clearAll() }
         // The shell's settings, not Android's. The phone's own command went to the phone's
         // own settings, and on this phone that page is this shell's.
-        panel.onAllSettings = { shell.openSettings() }
+        panel.onAllSettings = { openWP81Settings() }
         panel.onScreenRecord = { rocks.gorjan.gokixp.wp81.ScreenRecorder.toggle(this) }
         panel.screenRecording = { rocks.gorjan.gokixp.wp81.ScreenRecorder.isRecording }
 
@@ -9528,9 +9762,30 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
 
         val icon = desktopIcons.firstOrNull { it.id == tile.id }
 
+        // Every tile in a folder at one size, from the folder itself or from any tile
+        // filed inside it - one by one is a lot of dragging for a folder of twenty apps.
+        val folderId = when {
+            tile.kind == rocks.gorjan.gokixp.wp81.Tile.Kind.FOLDER -> tile.id
+            inFolder -> icon?.parentFolderId
+            else -> null
+        }
+        if (folderId != null && desktopIcons.any { it.parentFolderId == folderId }) {
+            items.add(rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item("resize all tiles") {
+                showWP81FolderResizeMenu(folderId)
+            })
+        }
+
         if (!tile.kind.isBuiltIn) {
             items.add(rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item("rename") { renameWP81Tile(tile) })
-            items.add(rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item("change icon") { changeWP81TileIcon(tile) })
+            // A folder wears its contents rather than an icon of its own, so what it can
+            // change is its colour - the same picker as the strip's colour key.
+            if (tile.kind == rocks.gorjan.gokixp.wp81.Tile.Kind.FOLDER) {
+                items.add(rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item("change color") {
+                    shell?.colorPicker?.show(tile.label, themeManager.getWP81TileColors()[tile.id])
+                })
+            } else {
+                items.add(rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item("change icon") { changeWP81TileIcon(tile) })
+            }
         }
 
         // A web shortcut exists only on the Start screen, so removing it *is* deleting it -
@@ -10247,6 +10502,17 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             themeManager.setWP81DimAllTiles(dim)
             applyWP81DimAllTiles()
         }
+        shell.settingsPage.setPermissions(launcherPermissions())
+        shell.settingsPage.onGrantAllPermissions = {
+            if (!requestMissingPermissions()) {
+                showNotification("Permissions",
+                    "Everything Android can ask for here is allowed. The rest each open their own page.")
+            }
+        }
+        shell.settingsPage.onAnimationSpeedChanged = { value ->
+            themeManager.setWP81AnimationSpeed(value)
+            rocks.gorjan.gokixp.wp81.MetroMotion.setSpeed(value)
+        }
         shell.settingsPage.onDimAmountChanged = { amount ->
             themeManager.setWP81DimAmount(amount)
             applyWP81DimAllTiles()
@@ -10404,6 +10670,16 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         shell.settingsPage.onBackUpToFile = { backUpToFile() }
         shell.settingsPage.onRestoreFromDrive = { restoreFromDrive() }
         shell.settingsPage.onRestoreFromFile = { restoreFromFile() }
+        shell.settingsPage.onSaveStartStyle = { saveStartStyle() }
+        shell.settingsPage.onLoadStartStyle = { loadStartStyle() }
+        shell.settingsPage.onShareStartStyle = {
+            saveDesktopIcons()
+            shareInBackground("Start style", StartStyle.fileName()) { StartStyle.snapshot(this) }
+        }
+        shell.settingsPage.onShareBackup = {
+            saveDesktopIcons()
+            shareInBackground("Backup", SettingsBackup.fileName()) { SettingsBackup.snapshot(this) }
+        }
         shell.settingsPage.onAutoBackupChanged = { on -> setAutoBackup(on) }
     }
 
@@ -10518,6 +10794,78 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         } catch (e: Exception) {
             Log.e("MainActivity", "No document picker to save a backup with", e)
             showNotification("Backup", "This phone has nowhere to save the file")
+        }
+    }
+
+    /** Builds a settings file off the main thread, then offers it to the share sheet. */
+    private fun shareInBackground(what: String, fileName: String, build: () -> String) {
+        Thread {
+            val json = try {
+                build()
+            } catch (e: Exception) {
+                Log.e("MainActivity", "Could not build $what to share", e)
+                null
+            }
+            runOnUiThread {
+                if (json == null) {
+                    showNotification(what, "That could not be put together")
+                    return@runOnUiThread
+                }
+                try {
+                    ShareFile.share(this, fileName, json, "share ${what.lowercase()}")
+                } catch (e: Exception) {
+                    Log.e("MainActivity", "Could not share $what", e)
+                    showNotification(what, "Nothing on this phone can take the file")
+                }
+            }
+        }.start()
+    }
+
+    private fun saveStartStyle() {
+        try {
+            startStyleExportLauncher.launch(StartStyle.fileName())
+        } catch (e: Exception) {
+            Log.e("MainActivity", "No document picker to save a Start style with", e)
+            showNotification("Start style", "This phone has nowhere to save the file")
+        }
+    }
+
+    private fun loadStartStyle() {
+        try {
+            startStyleImportLauncher.launch(arrayOf(BACKUP_MIME, "text/plain", "*/*"))
+        } catch (e: Exception) {
+            Log.e("MainActivity", "No document picker to open a Start style with", e)
+            showNotification("Start style", "This phone has nowhere to open the file from")
+        }
+    }
+
+    /**
+     * Asks before a Start style replaces the tiles, then rebuilds the shell on top of it -
+     * the same restart a full restore does, because the tile wall, palette and icons were
+     * all built from the settings that have just changed.
+     */
+    private fun confirmStartStyle(json: String) {
+        val shell = wp81Shell ?: run {
+            showNotification("Start style", "Try again once the launcher has finished starting")
+            return
+        }
+        shell.inputDialog.confirm(
+            "load start style",
+            "Your tiles, their layout, colours, accent, background and icons will be " +
+                "replaced with the ones in this file. Nothing else changes.",
+            "load"
+        ) {
+            try {
+                StartStyle.apply(this, json)
+            } catch (e: Exception) {
+                Log.e("MainActivity", "Could not apply the Start style", e)
+                showNotification("Start style", e.message ?: "That file could not be used")
+                return@confirm
+            }
+            getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit {
+                putString(KEY_RESTORE_ANNOUNCE, "that start style")
+            }
+            recreate()
         }
     }
 
@@ -11163,6 +11511,50 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         }
         // No band announcing it: the tile leaving the folder is on screen as it happens,
         // and a notice for something the user just watched themselves do is noise.
+    }
+
+    /** The sizes a whole folder can be set to at once. */
+    private fun showWP81FolderResizeMenu(folderId: String) {
+        val shell = wp81Shell ?: return
+        val sizes = listOf(
+            "mini" to rocks.gorjan.gokixp.wp81.TileSize.MINI,
+            "small" to rocks.gorjan.gokixp.wp81.TileSize.SMALL,
+            "medium" to rocks.gorjan.gokixp.wp81.TileSize.MEDIUM,
+            "wide" to rocks.gorjan.gokixp.wp81.TileSize.WIDE
+        )
+        shell.contextMenu.show(
+            "resize all tiles",
+            sizes.map { (label, size) ->
+                rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item(label) {
+                    resizeWP81FolderTiles(folderId, size)
+                }
+            },
+            shell.height * 0.45f
+        )
+    }
+
+    /**
+     * Sets every tile filed in a folder to one size, and puts the folder back on screen
+     * the way it was being looked at - on its page, opened into the wall, or shut.
+     */
+    private fun resizeWP81FolderTiles(folderId: String, size: rocks.gorjan.gokixp.wp81.TileSize) {
+        val shell = wp81Shell ?: return
+        val children = desktopIcons.filter { it.parentFolderId == folderId }
+        if (children.isEmpty()) return
+        val onPage = shell.isFolderOpen() && wp81OpenFolderId == folderId
+        val inWall = shell.startScreen.openFolderId == folderId
+
+        children.forEach { it.wp81TileSize = size.name }
+        saveDesktopIcons()
+
+        shell.exitEditModeEverywhere()
+        refreshWP81Tiles()
+        when {
+            onPage -> reopenWP81Folder(folderId)
+            inWall -> shell.startScreen.tiles()
+                .firstOrNull { it.id == folderId }
+                ?.let { openWP81FolderInline(it) }
+        }
     }
 
     /** Re-shows a folder page after its contents changed. */

@@ -877,6 +877,9 @@ class TileView(
     /** Guards against one drag flipping the tile repeatedly as it continues. */
     private var swipeConsumed = false
 
+    /** Whether this gesture has been kept from the wall as a sideways swipe. See [onTouchEvent]. */
+    private var swipeClaimed = false
+
     @SuppressLint("ClickableViewAccessibility")
     /**
      * Whether this tile counts what is waiting beside its icon, or in a dot in the corner.
@@ -923,12 +926,29 @@ class TileView(
                 // word-sized mark to hit, and the band is what reads as "the name".
                 pressOnName = label.visibility == VISIBLE && event.y >= label.top
             }
-            MotionEvent.ACTION_MOVE -> if (!pressDragged) {
-                val travelled =
-                    kotlin.math.hypot(event.rawX - pressStartX, event.rawY - pressStartY)
-                if (travelled > tapSlop) pressDragged = true
+            MotionEvent.ACTION_MOVE -> {
+                val dx = event.rawX - pressStartX
+                val dy = event.rawY - pressStartY
+                // A drag to the right across a tile with something to turn to - the News
+                // tile's next story, a notification - is the tile's, not Start's. Claimed as
+                // soon as it is plainly sideways, or the wall takes it for a scroll the
+                // moment the thumb drifts a little up or down, and the tile never sees the
+                // swipe finish.
+                if (!swipeClaimed && !isEditMode && dx > tapSlop &&
+                    dx > kotlin.math.abs(dy) * 1.5f && hasFlipContent()
+                ) {
+                    swipeClaimed = true
+                    parent?.requestDisallowInterceptTouchEvent(true)
+                }
+                if (!pressDragged && kotlin.math.hypot(dx, dy) > tapSlop) pressDragged = true
             }
             MotionEvent.ACTION_CANCEL -> pressOnName = false
+        }
+        if (swipeClaimed && (event.actionMasked == MotionEvent.ACTION_UP ||
+                event.actionMasked == MotionEvent.ACTION_CANCEL)
+        ) {
+            swipeClaimed = false
+            parent?.requestDisallowInterceptTouchEvent(false)
         }
         swipeDetector.onTouchEvent(event)
         return super.onTouchEvent(event)
@@ -2343,6 +2363,23 @@ class TileView(
     private fun hingeOnMiddle() {
         pivotX = width / 2f
         pivotY = height / 2f
+        // Far enough back that the turn reads as a flat card turning over. Android's default
+        // camera is close, so a tall tile swung towards the eye and ballooned out over its
+        // neighbours at the middle of every turn.
+        cameraDistance = FLIP_CAMERA_DISTANCE * resources.displayMetrics.density
+    }
+
+    /**
+     * The words a turn is turning to: written now if they go on the hidden face, or at the
+     * halfway point if the turn lands back on the face being looked at - a next story on the
+     * same side. Written straight away, the new headline appeared under the old picture
+     * before the tile had started to move.
+     */
+    private var textAtSwap: Boolean? = null
+
+    private fun bindRotationTextForTurn(onBack: Boolean) {
+        if (onBack == showingBack) textAtSwap = onBack
+        else bindRotationText(onBack)
     }
 
     /**
@@ -2351,6 +2388,8 @@ class TileView(
      * Split so the content changes while the tile is edge-on and the swap is invisible -
      * the trick WP8.1's own live tiles used.
      */
+    override fun isTurning(): Boolean = flipAnimator != null
+
     private fun flipTo(showBack: Boolean) {
         flipAnimator?.cancel()
         animate().cancel()
@@ -2397,6 +2436,10 @@ class TileView(
      */
     private fun applyFlipSwap(showBack: Boolean) {
         showingBack = showBack
+        textAtSwap?.let { onBack ->
+            textAtSwap = null
+            bindRotationText(onBack)
+        }
         // The next notification arrives with the turn, never under the eyes of someone
         // reading the last one.
         pendingNotification?.let { next ->
@@ -2708,13 +2751,13 @@ class TileView(
         // other side. From the icon that is the story just read, which is what going back
         // from it means.
         if (restsOnIcon) {
-            bindRotationText(true)
+            bindRotationTextForTurn(true)
             flipTo(true)
             return
         }
         // Words now, picture at the halfway point - see [advanceRotation], which is this
         // in the other direction.
-        bindRotationText(!showingBack)
+        bindRotationTextForTurn(!showingBack)
         flipTo(!showingBack)
     }
 
@@ -2732,7 +2775,7 @@ class TileView(
         } else {
             // Words now, picture at the halfway point, exactly as [advanceRotation] does
             // it - and onto the reverse, which is the only face a story is ever shown on.
-            bindRotationText(true)
+            bindRotationTextForTurn(true)
             flipTo(true)
         }
     }
@@ -2753,7 +2796,7 @@ class TileView(
             }
             rotationIndex = (rotationIndex + 1) % rotation.size
         }
-        bindRotationText(true)
+        bindRotationTextForTurn(true)
         flipTo(true)
     }
 
@@ -2772,7 +2815,7 @@ class TileView(
         // point, where the tile is edge-on and the change cannot be seen: swapping it here
         // meant the next story's photograph appeared under the last story's headline, a
         // clear half-second before the tile turned.
-        bindRotationText(!showingBack)
+        bindRotationTextForTurn(!showingBack)
         flipTo(!showingBack)
     }
 
@@ -4739,6 +4782,9 @@ class TileView(
 
         /** How long a turn takes, end to end. */
         private const val FLIP_MS = 500L
+
+        /** How far back the eye is for a turn, in dp. See [hingeOnMiddle]. */
+        private const val FLIP_CAMERA_DISTANCE = 8000f
 
         /**
          * Every mark in the top-right corner: the app's, a widget's, the one on a tile

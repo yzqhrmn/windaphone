@@ -150,6 +150,43 @@ class KeyboardView(
      * makes every row the same height without the layouts having to know anything about it -
      * the declaration of intent stays where it belongs and this decides whether to act on it.
      */
+    /**
+     * Where the keyboard stands: clear of the navigation bar's strip, or on the bottom edge.
+     *
+     * Chosen rather than read off the window. On some phones the room reported for the bar
+     * is there one time and missing the next - a language switch was enough to ask again -
+     * so a keyboard that followed it jumped between the two heights. This picks one.
+     */
+    var raised: Boolean = true
+        set(value) {
+            if (field == value) return
+            field = value
+            requestLayout()
+        }
+
+    /**
+     * How much room is kept under the keys.
+     *
+     * Raised: at least a full navigation bar's height, whatever was reported. On the bottom
+     * edge: nothing under gesture navigation, where only the thin handle is there; with
+     * on-screen buttons the keys still stop above them, because a key under a button cannot
+     * be pressed.
+     */
+    private fun reservedBelow(): Int {
+        val reported = if (insetsKnown) bottomInset else navigationBarFrameHeight()
+        return when {
+            raised -> maxOf(reported, navigationBarFrameHeight())
+            gestureNavigation() -> 0
+            else -> reported
+        }
+    }
+
+    private fun gestureNavigation(): Boolean = try {
+        android.provider.Settings.Secure.getInt(context.contentResolver, "navigation_mode", 0) == 2
+    } catch (e: Exception) {
+        false
+    }
+
     var shortBottomRow: Boolean = true
         set(value) {
             if (field == value) return
@@ -259,6 +296,22 @@ class KeyboardView(
 
     private var joystickView: JoystickView? = null
 
+    /** Joystick by the bottom row's last key (left of enter) rather than its first. */
+    var joystickRight: Boolean = false
+        set(value) {
+            if (field == value) return
+            field = value
+            placeJoystick()
+        }
+
+    /** Font resource for the letters on every key. See [KeyView.letterFont]. */
+    var letterFont: Int = R.font.segoeui_semibold
+        set(value) {
+            if (field == value) return
+            field = value
+            grids.values.forEach { grid -> grid.forEach { it.letterFont = value } }
+        }
+
     // ------------------------------------------------------------ shape: full / compact / split
 
     enum class Shape { FULL, COMPACT, SPLIT }
@@ -329,6 +382,52 @@ class KeyboardView(
         rightArrow = arrow("appbar.chevron.right.svg", 1).also { addView(it) }
     }
 
+    /** Pressed from the buttons in the room kept under the keys. See [raised]. */
+    var onStripGlobe: (() -> Unit)? = null
+    var onStripVoice: (() -> Unit)? = null
+    var onStripHide: (() -> Unit)? = null
+
+    /**
+     * Globe on the left, microphone and hide on the right, in the strip a raised keyboard keeps
+     * under its keys. That strip was empty room; it is where the hand already is.
+     */
+    private val stripButtons: List<android.widget.ImageView> = listOf(
+        "appbar.globe.svg" to { onStripGlobe?.invoke() },
+        "appbar.microphone.svg" to { onStripVoice?.invoke() },
+        "appbar.chevron.down.svg" to { onStripHide?.invoke() }
+    ).map { (asset, press) ->
+        android.widget.ImageView(context).apply {
+            setImageDrawable(SvgIcon.fromAsset(context, "$ICONS/$asset"))
+            scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
+            imageTintList = android.content.res.ColorStateList.valueOf(palette.foreground)
+            alpha = 0.8f
+            isClickable = true
+            setOnClickListener {
+                KeyboardHaptics.key(this)
+                press()
+            }
+        }
+    }.onEach { addView(it) }
+
+    /** Lays the strip buttons into the bottom [strip] pixels, or hides them if there is no room. */
+    private fun placeStripButtons(width: Int, height: Int, strip: Int) {
+        val dp = resources.displayMetrics.density
+        val show = raised && strip >= (24 * dp).toInt()
+        stripButtons.forEach { it.visibility = if (show) VISIBLE else GONE }
+        if (!show) return
+        val side = minOf(strip, (48 * dp).toInt())
+        val pad = (side * 0.22f).toInt()
+        val top = height - strip + (strip - side) / 2
+        val edge = (12 * dp).toInt()
+        val (globe, mic, hide) = stripButtons
+        globe.setPadding(pad, pad, pad, pad)
+        mic.setPadding(pad, pad, pad, pad)
+        hide.setPadding(pad, pad, pad, pad)
+        globe.layout(edge, top, edge + side, top + side)
+        hide.layout(width - edge - side, top, width - edge, top + side)
+        mic.layout(width - edge - 2 * side, top, width - edge - side, top + side)
+    }
+
     private fun detachArrows() {
         leftArrow?.let { removeView(it) }
         rightArrow?.let { removeView(it) }
@@ -388,6 +487,9 @@ class KeyboardView(
     private var grip = Grip.NONE
     private var downX = 0f
     private var downY = 0f
+
+    /** The keys' height when the drag began, held so the drag is measured against one number. */
+    private var startKeysBottom = 0f
     private var startScale = 1f
     private var startAreaW = 0
     private var startSplit = 0f
@@ -403,8 +505,13 @@ class KeyboardView(
         val reach = 28f * resources.displayMetrics.density
         when (event.actionMasked) {
             android.view.MotionEvent.ACTION_DOWN -> {
-                downX = event.x; downY = event.y; moved = false
+                // Screen coordinates for the drag itself. The keyboard's own top edge moves
+                // as its height changes, so a distance measured inside it changed under the
+                // finger with every resize, fed back into the next one and set the keyboard
+                // bouncing. The screen does not move.
+                downX = event.rawX; downY = event.rawY; moved = false
                 startScale = keyHeightScale; startAreaW = areaWidth; startSplit = splitPx
+                startKeysBottom = keysBottom
                 val left = areaLeft
                 val right = areaLeft + areaWidth + splitPx
                 val mid = w / 2f
@@ -418,12 +525,12 @@ class KeyboardView(
                 }
             }
             android.view.MotionEvent.ACTION_MOVE -> {
-                val dx = event.x - downX
-                val dy = event.y - downY
+                val dx = event.rawX - downX
+                val dy = event.rawY - downY
                 if (kotlin.math.abs(dx) > 8 || kotlin.math.abs(dy) > 8) moved = true
                 when (grip) {
-                    Grip.HEIGHT -> if (keysBottom > 0f) {
-                        onResizeHeight?.invoke(startScale * (keysBottom - dy) / keysBottom)
+                    Grip.HEIGHT -> if (startKeysBottom > 0f) {
+                        onResizeHeight?.invoke(startScale * (startKeysBottom - dy) / startKeysBottom)
                     }
                     Grip.LEFT -> onResizeWidth?.invoke((startAreaW - 2 * dx) / w)
                     Grip.RIGHT -> onResizeWidth?.invoke((startAreaW + 2 * dx) / w)
@@ -816,6 +923,9 @@ class KeyboardView(
         popup.applyPalette(p)
         preview.applyPalette(p)
         joystickView?.applyPalette(p)
+        stripButtons.forEach {
+            it.imageTintList = android.content.res.ColorStateList.valueOf(p.foreground)
+        }
         markGlyphs.clear()
         // Every grid, not just the one on screen: a hidden one is one tap from being shown
         // and would come back in the old colours.
@@ -1028,6 +1138,7 @@ class KeyboardView(
                     it.listener = listener
                     it.holdMillis = holdMillis
                     it.caretSlide = !joystick
+                    it.letterFont = letterFont
                     it.slideSelect = slideKeys
                     it.theme = theme
                     it.onPressedChanged = ::showPreview
@@ -1156,7 +1267,7 @@ class KeyboardView(
             lastKeyH = keyH
         }
 
-        val h = contentHeight() + if (insetsKnown) bottomInset else navigationBarFrameHeight()
+        val h = contentHeight() + reservedBelow()
 
         var index = 0
         for (row in layout.rows) {
@@ -1179,6 +1290,11 @@ class KeyboardView(
         val arrowSide = MeasureSpec.makeMeasureSpec((keyW * 0.7f).toInt().coerceAtLeast(1), MeasureSpec.EXACTLY)
         leftArrow?.measure(arrowSide, arrowSide)
         rightArrow?.measure(arrowSide, arrowSide)
+        val stripSide = MeasureSpec.makeMeasureSpec(
+            minOf(reservedBelow(), (48 * resources.displayMetrics.density).toInt()).coerceAtLeast(1),
+            MeasureSpec.EXACTLY
+        )
+        stripButtons.forEach { it.measure(stripSide, stripSide) }
         joystickView?.let { dot ->
             dot.setMetrics(reference)
             val side = MeasureSpec.makeMeasureSpec(dot.side(), MeasureSpec.EXACTLY)
@@ -1217,6 +1333,7 @@ class KeyboardView(
         keysBottom = y
         placeJoystick()
         placeArrows(r - l, y)
+        placeStripButtons(r - l, b - t, reservedBelow())
         // What lets the next switch back to this grid skip the layout pass entirely: these
         // bounds are good for as long as the keyboard is this wide. See [laidOutAt].
         laidOutAt[layout.id] = r - l
@@ -1258,6 +1375,8 @@ class KeyboardView(
         val row = layout.rows.lastOrNull() ?: return
         val first = row.keys.firstOrNull() ?: return
         if (keyW <= 0f || dot.measuredWidth <= 0) return
+        val placed = placements(row)
+        if (placed.isEmpty()) return
 
         // Down to the top of the last row, which is where the rows above it end.
         var top = gap / 2f
@@ -1265,8 +1384,9 @@ class KeyboardView(
         // And across to the far side of that row's first key.
         val after = areaLeft + gap / 2f + row.indentStart * (keyW + gap) + spanWidth(first.span) + gap
 
-        // The centre of each gutter, rather than an edge of either.
-        val centreX = after - gap / 2f
+        // The centre of each gutter, rather than an edge of either. On the right, the gutter
+        // before the row's last key - between "." and enter.
+        val centreX = if (joystickRight) placed.last().first - gap / 2f else after - gap / 2f
         val centreY = top - gap / 2f
 
         val half = dot.measuredWidth / 2
@@ -1343,7 +1463,7 @@ class KeyboardView(
      * panel agrees with the keys even before the framework has said anything - see
      * [insetsKnown].
      */
-    fun bottomReserved(): Int = if (insetsKnown) bottomInset else navigationBarFrameHeight()
+    fun bottomReserved(): Int = reservedBelow()
 
     companion object {
 

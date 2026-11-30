@@ -305,6 +305,14 @@ class WP81Settings(private val context: Context) {
      * and touching nothing else puts the whole wall at the tone a few tiles were wearing
      * rather than at some new one. See TileView.dimAmount.
      */
+    /** The animation speed slider, 0..1 with normal in the middle. See MetroMotion. */
+    fun getWP81AnimationSpeed(): Float =
+        prefs.getFloat(KEY_WP81_ANIMATION_SPEED, MetroMotion.DEFAULT_SLIDER)
+
+    fun setWP81AnimationSpeed(value: Float) {
+        prefs.edit { putFloat(KEY_WP81_ANIMATION_SPEED, value.coerceIn(0f, 1f)) }
+    }
+
     fun getWP81DimAmount(): Float =
         prefs.getFloat(KEY_WP81_DIM_AMOUNT, TileView.CONTENT_SCRIM_ALPHA)
 
@@ -765,6 +773,19 @@ class WP81Settings(private val context: Context) {
      * height the keyboard is not taking from whatever is being typed into. Off for anyone who
      * would rather have four even rows.
      */
+    /**
+     * Whether the keys stand clear of the navigation bar's strip (true) or sit on the
+     * bottom edge of the screen (false). One answer, held: the room the system reports for
+     * the bar comes and goes on some phones, and following it moved the keyboard up and
+     * down between one showing and the next. See KeyboardView.raised.
+     */
+    fun getWP81KeyboardRaised(): Boolean =
+        keyboardPrefs.getBoolean(KEY_WP81_KB_RAISED, true)
+
+    fun setWP81KeyboardRaised(raised: Boolean) {
+        keyboardPrefs.edit { putBoolean(KEY_WP81_KB_RAISED, raised) }
+    }
+
     fun getWP81KeyboardShortBottomRow(): Boolean =
         keyboardPrefs.getBoolean(KEY_WP81_KB_SHORT_BOTTOM, true)
 
@@ -988,6 +1009,31 @@ class WP81Settings(private val context: Context) {
         keyboardPrefs.edit { putBoolean(KEY_WP81_KB_JOYSTICK, enabled) }
     }
 
+    /** The order of the tools in the keyboard's `>` row, as ids. Empty means the default. */
+    fun getWP81KeyboardTools(): List<String> =
+        keyboardPrefs.getString(KEY_WP81_KB_TOOLS, "")?.split(',')?.filter { it.isNotBlank() }
+            ?: emptyList()
+
+    fun setWP81KeyboardTools(ids: List<String>) {
+        keyboardPrefs.edit { putString(KEY_WP81_KB_TOOLS, ids.joinToString(",")) }
+    }
+
+    /** Whether the joystick sits by the bottom row's last key instead of its first. */
+    fun getWP81KeyboardJoystickRight(): Boolean =
+        keyboardPrefs.getBoolean(KEY_WP81_KB_JOYSTICK_RIGHT, false)
+
+    fun setWP81KeyboardJoystickRight(right: Boolean) {
+        keyboardPrefs.edit { putBoolean(KEY_WP81_KB_JOYSTICK_RIGHT, right) }
+    }
+
+    /** How heavy the letters on the keys are: light, semilight, regular, semibold or bold. */
+    fun getWP81KeyboardLetterWeight(): String =
+        keyboardPrefs.getString(KEY_WP81_KB_LETTER_WEIGHT, "semibold") ?: "semibold"
+
+    fun setWP81KeyboardLetterWeight(weight: String) {
+        keyboardPrefs.edit { putString(KEY_WP81_KB_LETTER_WEIGHT, weight) }
+    }
+
     /**
      * Whether a hold on shift or `&123` slides across the keys it brings up.
      *
@@ -1130,6 +1176,11 @@ class WP81Settings(private val context: Context) {
         const val KEY_WP81_KB_AUTOCAPS = "wp81_kb_autocaps"
         const val KEY_WP81_KB_OFFLINE_VOICE = "wp81_kb_offline_voice"
         const val KEY_WP81_KB_SHORT_BOTTOM = "wp81_kb_short_bottom"
+        const val KEY_WP81_KB_RAISED = "wp81_kb_raised"
+        const val KEY_WP81_ANIMATION_SPEED = "wp81_animation_speed"
+        const val KEY_WP81_KB_JOYSTICK_RIGHT = "wp81_kb_joystick_right"
+        const val KEY_WP81_KB_TOOLS = "wp81_kb_tools"
+        const val KEY_WP81_KB_LETTER_WEIGHT = "wp81_kb_letter_weight"
         const val KEY_WP81_KB_NUMBER_ROW = "wp81_kb_number_row"
         const val KEY_WP81_KB_LANGUAGES = "wp81_kb_languages"
 

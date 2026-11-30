@@ -123,6 +123,30 @@ object PrefsBackup {
         }
     }
 
+    /**
+     * Replaces only the entries [owned] claims, leaving the rest of the file as it is.
+     *
+     * For a document that carries part of a file - a Start style is a dozen keys of the
+     * launcher's own - where [restore]'s clear would take everything else with it.
+     */
+    fun replaceWhere(prefs: SharedPreferences, parsed: Map<*, *>, owned: (String) -> Boolean) {
+        val types = parsed[TYPES_KEY] as? Map<*, *>
+        prefs.edit {
+            prefs.all.keys.filter { it != TYPES_KEY && owned(it) }.forEach { remove(it) }
+            parsed.forEach { (rawKey, value) ->
+                val key = rawKey as? String ?: return@forEach
+                if (key == TYPES_KEY || !owned(key)) return@forEach
+                when (value) {
+                    is String -> putString(key, value)
+                    is Boolean -> putBoolean(key, value)
+                    is Number -> putNumber(key, value, types?.get(key) as? String)
+                    is List<*> -> putStringSet(key, value.filterIsInstance<String>().toSet())
+                    else -> Unit
+                }
+            }
+        }
+    }
+
     private fun SharedPreferences.Editor.putNumber(key: String, value: Number, declaredType: String?) {
         when (declaredType) {
             "Int" -> putInt(key, value.toInt())

@@ -18,6 +18,7 @@ import android.view.KeyCharacterMap
 import android.view.KeyEvent
 import android.view.View
 import android.view.inputmethod.EditorInfo
+import android.view.inputmethod.ExtractedTextRequest
 import android.view.inputmethod.InputConnection
 import android.view.inputmethod.InputMethodManager
 import android.view.inputmethod.InputMethodSubtype
@@ -26,6 +27,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.inputmethod.EditorInfoCompat
 import androidx.core.view.inputmethod.InputConnectionCompat
 import androidx.core.view.inputmethod.InputContentInfoCompat
+import rocks.gorjan.gokixp.R
 import rocks.gorjan.gokixp.wp81.WP81Palette
 import rocks.gorjan.gokixp.wp81.keyboard.text.Bigrams
 import rocks.gorjan.gokixp.wp81.keyboard.text.Composer
@@ -211,6 +213,10 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
             WP81Settings.KEY_WP81_KB_AUTOCAPS,
             WP81Settings.KEY_WP81_KB_OFFLINE_VOICE,
             WP81Settings.KEY_WP81_KB_SHORT_BOTTOM,
+            WP81Settings.KEY_WP81_KB_RAISED,
+            WP81Settings.KEY_WP81_KB_JOYSTICK_RIGHT,
+            WP81Settings.KEY_WP81_KB_TOOLS,
+            WP81Settings.KEY_WP81_KB_LETTER_WEIGHT,
             WP81Settings.KEY_WP81_KB_NUMBER_ROW,
             WP81Settings.KEY_WP81_KB_SOUND,
             WP81Settings.KEY_WP81_KB_KEY_PREVIEW,
@@ -256,6 +262,7 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
         offlineVoice = themeManager.getWP81KeyboardOfflineVoice()
         keyboard?.holdMillis = themeManager.getWP81KeyboardHoldMs().toLong()
         keyboard?.shortBottomRow = themeManager.getWP81KeyboardShortBottomRow()
+        keyboard?.raised = themeManager.getWP81KeyboardRaised()
         keyboard?.numberRow = themeManager.getWP81KeyboardNumberRow()
         // Folded and unfolded screens each have their own shape and key height.
         val unfolded = isUnfolded()
@@ -273,8 +280,22 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
             kb.compactAlign = themeManager.getWP81KbCompactAlign(unfolded)
             kb.onCompactAlignChanged = { themeManager.setWP81KbCompactAlign(unfolded, it) }
         }
+        keyboard?.let { kb ->
+            kb.onStripGlobe = { cycleLanguage(1) }
+            kb.onStripVoice = { toggleVoice() }
+            kb.onStripHide = { requestHideSelf(0) }
+        }
         keyboard?.keyPreview = themeManager.getWP81KeyboardKeyPreview()
         keyboard?.joystick = themeManager.getWP81KeyboardJoystick()
+        keyboard?.joystickRight = themeManager.getWP81KeyboardJoystickRight()
+        host?.bar?.setTools(toolsInOrder())
+        keyboard?.letterFont = when (themeManager.getWP81KeyboardLetterWeight()) {
+            "light" -> R.font.segoeui_light
+            "semilight" -> R.font.segoeui_semilight
+            "regular" -> R.font.segoeui_regular
+            "bold" -> R.font.segoeui_bold
+            else -> R.font.segoeui_semibold
+        }
         keyboard?.slideKeys = themeManager.getWP81KeyboardSlideKeys()
         host?.theme = KeyboardAppearance.theme(themeManager)
         // Survives a trip to the symbol pages, which have a space bar and no language.
@@ -411,9 +432,11 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
         }
         view.keyboard.setLayout(language)
         view.bar.onWordPicked = { index -> takeSuggestion(index) }
-        view.bar.onVoice = { toggleVoice() }
         view.bar.onWordForgotten = { index -> forgetSuggestion(index) }
-        view.bar.onClipboard = { showClipboardHistory() }
+        view.bar.onWordAdded = { index -> addSuggestion(index) }
+        view.bar.onTool = { id -> runTool(id) }
+        view.bar.onToolsReordered = { ids -> themeManager.setWP81KeyboardTools(ids) }
+        view.bar.setTools(toolsInOrder())
         host = view
         return view
     }
@@ -558,6 +581,7 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
     /** A clip was chosen from the list. */
     private fun paste(clip: Clip) {
         if (clip.text.isEmpty()) return
+        checkpoint()
         commit(clip.text)
         // Pasted text is not a word this keyboard typed, so it teaches it nothing and must
         // not be treated as the word a following-suggestion would follow.
@@ -626,8 +650,130 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
         if (!restarting) {
             notAskingUntil = 0L
             quietFor = 0L
+            undoStack.clear()
+            lastEdit = EditKind.NONE
         }
         forgetTheSentence()
+    }
+
+    // ---------------------------------------------------------------- tools and undo
+
+    /** The `>` row's tools, in the order the user dragged them into. */
+    private fun toolsInOrder(): List<Pair<String, String>> {
+        val saved = themeManager.getWP81KeyboardTools().filter { it in TOOLS }
+        val order = saved + TOOLS.keys.filter { it !in saved }
+        return order.map { it to TOOLS.getValue(it) }
+    }
+
+    /** A tool in the `>` row was tapped. */
+    private fun runTool(id: String) {
+        val bar = host?.bar
+        // Undo and the microphone keep the row out: both are things pressed more than once.
+        if (id != "undo" && id != CandidateBar.VOICE_TOOL) bar?.toolsOpen = false
+        when (id) {
+            "undo" -> undo()
+            "clipboard" -> showClipboardHistory()
+            "emoji" -> showEmoji()
+            "resize" -> startResize()
+            "settings" -> showSettings()
+            CandidateBar.VOICE_TOOL -> toggleVoice()
+        }
+    }
+
+    private enum class EditKind { NONE, TYPE, DELETE }
+
+    /** The field as it was before an edit: its text, and where the selection was in it. */
+    private class TextState(val text: String, val start: Int, val end: Int)
+
+    /** The field at each point the user might want to go back to, newest last. */
+    private val undoStack = ArrayDeque<TextState>()
+
+    /** What the last edit was, so a run of deletions is one step and not one per character. */
+    private var lastEdit = EditKind.NONE
+
+    /** The whole field, or null if it will not say or is too long to hold. */
+    private fun readField(): TextState? {
+        val ic = currentInputConnection ?: return null
+        val extracted = ask {
+            ic.getExtractedText(ExtractedTextRequest().apply { hintMaxChars = UNDO_MAX_CHARS }, 0)
+        } ?: return null
+        val text = extracted.text?.toString() ?: return null
+        // Only a field given whole can be put back: a window onto part of it would have the
+        // offsets wrong, and putting back the wrong part is worse than not undoing at all.
+        if (extracted.startOffset != 0 || extracted.partialStartOffset > 0) return null
+        if (text.length > UNDO_MAX_CHARS) return null
+        return TextState(text, extracted.selectionStart, extracted.selectionEnd)
+    }
+
+    /**
+     * Remembers the field as it is, before a change the user may want to take back.
+     *
+     * Once per word, per run of deletions and per paste or suggestion rather than per key -
+     * each of these is a question put to the app, and a step per letter is not what anybody
+     * means by undo either.
+     */
+    private fun checkpoint(kind: EditKind = EditKind.NONE) {
+        if (privateField) return
+        if (kind != EditKind.NONE && kind == lastEdit) return
+        lastEdit = kind
+        val state = readField() ?: return
+        if (undoStack.lastOrNull()?.text == state.text) return
+        undoStack.addLast(state)
+        while (undoStack.size > UNDO_STEPS) undoStack.removeFirst()
+    }
+
+    /** Puts the field back the way it was one step ago. */
+    private fun undo() {
+        val ic = currentInputConnection ?: return
+        if (composer.isComposing) finishWord(appending = "", correcting = false)
+        val now = readField() ?: run { say("nothing to undo"); return }
+        var target = undoStack.removeLastOrNull()
+        while (target != null && target.text == now.text) target = undoStack.removeLastOrNull()
+        if (target == null) {
+            say("nothing to undo")
+            return
+        }
+        // Only the part that differs is replaced, so the app sees one small edit rather than
+        // its whole text being thrown away and typed out again.
+        val a = now.text
+        val b = target.text
+        var prefix = 0
+        while (prefix < a.length && prefix < b.length && a[prefix] == b[prefix]) prefix++
+        var suffix = 0
+        while (suffix < a.length - prefix && suffix < b.length - prefix &&
+            a[a.length - 1 - suffix] == b[b.length - 1 - suffix]
+        ) suffix++
+        try {
+            ic.beginBatchEdit()
+            ic.finishComposingText()
+            ic.setSelection(prefix, a.length - suffix)
+            ic.commitText(b.substring(prefix, b.length - suffix), 1)
+            ic.setSelection(
+                target.start.coerceIn(0, b.length),
+                target.end.coerceIn(0, b.length)
+            )
+            ic.endBatchEdit()
+        } catch (e: Exception) {
+            return
+        }
+        composer.reset()
+        phantomSpace = false
+        previousWord = null
+        lastEdit = EditKind.NONE
+        refreshCandidates()
+    }
+
+    /** A suggestion was dropped on the book: the word goes into the dictionary. */
+    private fun addSuggestion(index: Int) {
+        val word = offered.getOrNull(index)?.takeIf { it.isNotBlank() } ?: return
+        if (isEmojiSlot(index)) return
+        val dictionary = learned ?: return
+        if (dictionary.addWord(word)) {
+            dictionary.flush()
+            say("$word added to the dictionary")
+        } else {
+            say("only letters can go in the dictionary")
+        }
     }
 
     /**
@@ -1376,6 +1522,9 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
      * at all, so nothing provisional is left in it and nothing is learned from it.
      */
     private fun type(text: String) {
+        host?.bar?.toolsOpen = false
+        if (!composer.isComposing) checkpoint()
+        lastEdit = EditKind.TYPE
         takeBackPhantomSpace(text)
         if (privateField || !composer.extendsWord(text)) {
             finishWord(appending = text)
@@ -1616,6 +1765,9 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
         }
     }
 
+    /** The last word the keyboard corrected, as typed, and when - see [finishWord]. */
+    private var recentCorrection: Pair<String, Long>? = null
+
     /** Whether what has been typed is itself a word, which stops it being corrected away. */
     private fun typedIsAWord(): Boolean {
         val dictionary = suggester() ?: return false
@@ -1679,6 +1831,7 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
     /** A suggestion was tapped. */
     private fun takeSuggestion(index: Int) {
         val word = offered.getOrNull(index) ?: return
+        checkpoint()
         if (isEmojiSlot(index)) {
             takeEmojiSuggestion(word)
             return
@@ -1921,12 +2074,32 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
         // shorter prefix - and correcting a word using a guess made about half of it is worse
         // than not correcting at all.
         val current = offeredFor == composer.typed
-        val correction = if (correcting && autocorrect && current &&
+        val typedNow = composer.typed
+        // Typed again after the keyboard changed it away: the user changed it back, so it was
+        // right the first time. Learned, and left alone from now on.
+        val insisted = recentCorrection?.let { (original, at) ->
+            original.equals(typedNow, ignoreCase = true) &&
+                SystemClock.uptimeMillis() - at < INSIST_WINDOW_MS
+        } == true
+        if (insisted && !privateField) {
+            learned?.addWord(typedNow)
+            recentCorrection = null
+        }
+        val correction = if (correcting && autocorrect && current && !insisted &&
             composer.shouldAutocorrect(offered.getOrNull(correctionIndex), typedIsAWord())
         ) {
             offered.getOrNull(correctionIndex)
         } else {
             null
+        }
+        if (correction != null && correction != typedNow) {
+            // Before the correction lands, so undo can give back what was typed.
+            checkpoint()
+            recentCorrection = typedNow to SystemClock.uptimeMillis()
+        } else {
+            // Only the very next word counts as changing it back. A typo made again later is
+            // a typo, not a decision.
+            recentCorrection = null
         }
         val finished = composer.finish(correction)
 
@@ -2061,6 +2234,7 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
     private fun backspace(repeating: Boolean = false) {
         phantomSpace = false
         val ic = currentInputConnection ?: return
+        if (!repeating) checkpoint(EditKind.DELETE)
 
         // Backspace straight after a correction means "no, I meant what I typed" - so it puts
         // the typed word back rather than nibbling a character off the keyboard's guess. A
@@ -2073,7 +2247,8 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
                 return
             }
             // Learned, because the user has now said twice that this is a word.
-            if (!privateField) learned?.learn(original)
+            if (!privateField) learned?.addWord(original)
+            recentCorrection = null
             previousWord = original
             refreshCandidates()
             return
@@ -2961,7 +3136,10 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
     }
 
     /** Cycles through the enabled languages, from a flick on the space bar. */
-    override fun onSpaceFlick(view: KeyView, direction: Int) {
+    override fun onSpaceFlick(view: KeyView, direction: Int) = cycleLanguage(direction)
+
+    /** Moves [direction] steps through the enabled languages, telling the system too. */
+    private fun cycleLanguage(direction: Int) {
         val allowed = KeyboardLanguages.enabled(themeManager)
         if (allowed.size < 2) {
             host?.bar?.setMessage("add a second language in keyboard settings")
@@ -3015,6 +3193,25 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
      * device-local file this names, and one name shared beats two spellings of it.
      */
     internal companion object {
+        /** The `>` row's tools, by id, with their icons. The order is the default one. */
+        val TOOLS = linkedMapOf(
+            "undo" to "appbar.undo.curve.svg",
+            "clipboard" to "appbar.clipboard.paste.svg",
+            "emoji" to "appbar.smiley.happy.svg",
+            "resize" to "appbar.arrow.expand.svg",
+            "settings" to "appbar.settings.svg",
+            CandidateBar.VOICE_TOOL to "appbar.microphone.svg"
+        )
+
+        /** How many steps undo can go back. */
+        const val UNDO_STEPS = 30
+
+        /** Fields longer than this are not undone: their whole text would be read each word. */
+        const val UNDO_MAX_CHARS = 20_000
+
+        /** How soon retyping a corrected word counts as changing it back. */
+        const val INSIST_WINDOW_MS = 120_000L
+
         /** The running keyboard, for the settings page's "resize on the keyboard". */
         @Volatile
         var active: WP81KeyboardService? = null

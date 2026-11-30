@@ -341,6 +341,9 @@ class MetroNotepadApp(
             onBack = { closeNote(save = true, animated = true) }
             // The name of the thing you are looking at is the obvious place to rename it,
             // and a page in this shell has no menu of its own to put it in.
+            // Through onTitle, not a click listener on the header: the title view takes its
+            // own taps, so one set on the row around it never fired from the name itself.
+            onTitle = { rename(note) }
             isClickable = true
             setOnClickListener { rename(note) }
         }

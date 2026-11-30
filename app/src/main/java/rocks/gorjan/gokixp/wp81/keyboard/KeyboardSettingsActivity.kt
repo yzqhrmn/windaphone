@@ -99,14 +99,18 @@ class KeyboardSettingsActivity : Activity() {
         pivot.addPage("languages", pivotPage(languagesNote(), languageList()))
         pivot.addPage("typing", pivotPage(
             autocorrectRow(), autoCapsRow(), holdRow(), slideKeysRow(), keyPreviewRow(),
-            joystickRow(), numberRowRow(), shortBottomRow(), testBox()))
+            joystickRow(), joystickSideChoices(), numberRowRow(), shortBottomRow(), testBox()))
         pivot.addPage("sound & vibration", pivotPage(vibrationRow(), soundRow(), testBox()))
         pivot.addPage("size", pivotPage(
+            section("position"), positionChoices(),
+            section("letter weight"), letterWeightChoices(),
             section("folded screen"), screenSection(unfolded = false),
             section("unfolded screen"), screenSection(unfolded = true)))
         pivot.addPage("clipboard", pivotPage(clipboardSettings()))
         pivot.addPage("gifs", pivotPage(giphyRow()))
         pivot.addPage("dictation", pivotPage(whisperChoices(), offlineVoiceRow()))
+        pivot.addPage("dictionary", pivotPage(dictionaryPage()))
+        pivot.addPage("backup", pivotPage(backupPage()))
         pivot.addPage("about", pivotPage(about()))
         page.addView(pivot, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
@@ -264,6 +268,76 @@ class KeyboardSettingsActivity : Activity() {
         return column
     }
 
+    /** Raised above the navigation bar's strip, or on the bottom edge. See KeyboardView.raised. */
+    private fun positionChoices(): View {
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad(), 0, pad(), pad() / 2)
+        }
+        val raised = themeManager.getWP81KeyboardRaised()
+        val options = listOf(true to "raised", false to "on the bottom edge")
+        val rows = mutableListOf<Pair<Boolean, MetroChoiceRow>>()
+        for ((value, title) in options) {
+            val row = MetroChoiceRow(this, palette, title, round = true)
+            row.set(value == raised)
+            row.onPicked = {
+                themeManager.setWP81KeyboardRaised(value)
+                for ((other, view) in rows) view.set(other == value)
+            }
+            rows += value to row
+            column.addView(row, wide())
+        }
+        column.addView(detail(
+            "raised keeps a strip under the keys. on the bottom edge puts them right " +
+                "down, except above on-screen buttons, which would cover them."
+        ), wide())
+        return column
+    }
+
+    /** Which corner of the bottom row the joystick sits at. */
+    private fun joystickSideChoices(): View {
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad(), 0, pad(), pad() / 2)
+        }
+        val right = themeManager.getWP81KeyboardJoystickRight()
+        val options = listOf(false to "joystick on the left, by &123", true to "joystick on the right, by enter")
+        val rows = mutableListOf<Pair<Boolean, MetroChoiceRow>>()
+        for ((value, title) in options) {
+            val row = MetroChoiceRow(this, palette, title, round = true)
+            row.set(value == right)
+            row.onPicked = {
+                themeManager.setWP81KeyboardJoystickRight(value)
+                for ((other, view) in rows) view.set(other == value)
+            }
+            rows += value to row
+            column.addView(row, wide())
+        }
+        return column
+    }
+
+    /** How bold the letters on the keys are. */
+    private fun letterWeightChoices(): View {
+        val column = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad(), 0, pad(), pad() / 2)
+        }
+        val current = themeManager.getWP81KeyboardLetterWeight()
+        val options = listOf("light", "semilight", "regular", "semibold", "bold")
+        val rows = mutableListOf<Pair<String, MetroChoiceRow>>()
+        for (value in options) {
+            val row = MetroChoiceRow(this, palette, value, round = true)
+            row.set(value == current)
+            row.onPicked = {
+                themeManager.setWP81KeyboardLetterWeight(value)
+                for ((other, view) in rows) view.set(other == value)
+            }
+            rows += value to row
+            column.addView(row, wide())
+        }
+        return column
+    }
+
     /** How far a note under a choice sits in: past the mark and the gap after it. */
     private fun indent(): Int =
         ((MetroMarker.SIZE_DP + MetroMarker.GAP_DP) * resources.displayMetrics.density).toInt()
@@ -281,54 +355,73 @@ class KeyboardSettingsActivity : Activity() {
     }
 
     /**
-     * The languages, in a box of their own that scrolls.
+     * The languages, A to Z, with a search field over them.
      *
-     * Twenty-two of them is longer than the rest of this page put together, and a list that
-     * long inside the page simply pushes everything else off the bottom - somebody looking
-     * for the autocorrect switch would scroll past Greek and Ukrainian to reach it. So the
-     * list gets a fixed height and scrolls inside itself, which also makes it *look* like a
-     * list of things to choose from rather than like the page having gone on too long.
+     * Straight on the page rather than in a box that scrolls inside it. The box was for when
+     * the languages shared one long page with every other setting; they have a pivot page
+     * of their own now, and a scroller inside a scroller made a swipe on the list move the
+     * wrong one half the time.
      *
-     * The height is a fraction of the screen rather than a number of rows: rows are as tall
-     * as the text in them and that changes with the language, and the point of the box is
-     * that the sections after it stay visible, which is a claim about the screen.
+     * Sorted by the name the list shows - each language's own - so Latin scripts come first,
+     * then Greek, then Cyrillic. The search matches that name, the English one and the
+     * language code, so "russian", "ru" and "рус" all find Русский.
      */
     private fun languageList(): View {
-        val rows = LinearLayout(this).apply {
+        val collator = java.text.Collator.getInstance(java.util.Locale.ROOT)
+        val sorted = Layouts.ALL_LANGUAGES.sortedWith { a, b -> collator.compare(a.name, b.name) }
+        val rows = sorted.map { layout -> layout to languageRow(layout) }
+
+        val list = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
-            for (layout in Layouts.ALL_LANGUAGES) addView(languageRow(layout), wide())
+            for ((_, row) in rows) addView(row, wide())
+        }
+        val none = detail("no language matches that").apply {
+            setPadding(pad(), pad() / 2, pad(), 0)
+            visibility = View.GONE
         }
 
-        return object : ScrollView(this) {
-            // A scroller inside a scroller, both vertical. Without this the page takes the
-            // drag and the inner list never moves - the parent is entitled to intercept, and
-            // by default it does. Claiming the gesture on the way down and giving it back at
-            // the end means a drag that starts on a language scrolls the languages, and one
-            // that starts anywhere else scrolls the page.
-            override fun onTouchEvent(event: android.view.MotionEvent): Boolean {
-                parent?.requestDisallowInterceptTouchEvent(
-                    event.actionMasked != android.view.MotionEvent.ACTION_UP &&
-                        event.actionMasked != android.view.MotionEvent.ACTION_CANCEL
-                )
-                return super.onTouchEvent(event)
+        val search = EditText(this).apply {
+            hint = "search languages"
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            setSingleLine()
+            textSize = LABEL_SP
+            typeface = ResourcesCompat.getFont(this@KeyboardSettingsActivity, R.font.segoeui_regular)
+            includeFontPadding = false
+            setPadding(pad() / 2, pad() / 2, pad() / 2, pad() / 2)
+            palette.applyToField(this)
+            doAfterTextChanged { text ->
+                val query = text?.toString()?.trim()?.lowercase().orEmpty()
+                var shown = 0
+                for ((layout, row) in rows) {
+                    val match = query.isEmpty() || searchTerms(layout).any { it.contains(query) }
+                    row.visibility = if (match) View.VISIBLE else View.GONE
+                    if (match) shown++
+                }
+                none.visibility = if (shown == 0) View.VISIBLE else View.GONE
             }
-        }.apply {
-            // A ScrollView takes focus when it is laid out, and the page scrolls to whatever
-            // has focus - which put the top of this box above the screen and took the heading
-            // that names it with it. The box is scrolled by dragging it; it has no business
-            // holding focus.
-            isFocusable = false
-            descendantFocusability = android.view.ViewGroup.FOCUS_BLOCK_DESCENDANTS
-            isVerticalScrollBarEnabled = true
-            // The bar is what says "there is more below this". Without it a box that happens
-            // to end on a row boundary looks like the whole list.
-            isScrollbarFadingEnabled = false
-            addView(rows, wide())
-            layoutParams = LinearLayout.LayoutParams(
-                LinearLayout.LayoutParams.MATCH_PARENT,
-                (resources.displayMetrics.heightPixels * LANGUAGE_LIST_SHARE).toInt()
-            )
         }
+
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(search, wide().apply {
+                topMargin = pad() / 2
+                leftMargin = pad()
+                rightMargin = pad()
+                bottomMargin = pad() / 2
+            })
+            addView(none, wide())
+            addView(list, wide())
+        }
+    }
+
+    /** What a language can be found by: its own name, its English name, and its code. */
+    private fun searchTerms(layout: KeyboardLayout): List<String> {
+        val locale = java.util.Locale.forLanguageTag(layout.language)
+        return listOf(
+            layout.name.lowercase(),
+            locale.getDisplayLanguage(java.util.Locale.ENGLISH).lowercase(),
+            layout.language.lowercase()
+        )
     }
 
     /**
@@ -1059,6 +1152,203 @@ class KeyboardSettingsActivity : Activity() {
         )
     }
 
+    // ---------------------------------------------------------------- dictionary
+
+    /**
+     * The words the keyboard knows beyond its shipped list: added ones first, then what it
+     * picked up from typing. Add a word, search, or take one out with the x beside it.
+     */
+    private fun dictionaryPage(): View {
+        val dictionary = rocks.gorjan.gokixp.wp81.keyboard.text.UserDictionary.open(this)
+        val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        var query = ""
+
+        fun field(hintText: String) = EditText(this).apply {
+            hint = hintText
+            inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
+            setSingleLine()
+            textSize = LABEL_SP
+            typeface = ResourcesCompat.getFont(this@KeyboardSettingsActivity, R.font.segoeui_regular)
+            includeFontPadding = false
+            setPadding(pad() / 2, pad() / 2, pad() / 2, pad() / 2)
+            palette.applyToField(this)
+        }
+
+        fun refill() {
+            list.removeAllViews()
+            val all = dictionary.allWords()
+            val matching = all.filter { query.isEmpty() || it.first.contains(query) }
+            if (matching.isEmpty()) {
+                list.addView(detail(
+                    if (all.isEmpty()) "nothing learned yet. words you type, and words you add, show up here."
+                    else "no word matches that"
+                ).apply { setPadding(pad(), pad() / 2, pad(), 0) }, wide())
+                return
+            }
+            for ((word, count) in matching.take(DICTIONARY_SHOWN)) {
+                val text = LinearLayout(this).apply {
+                    orientation = LinearLayout.VERTICAL
+                    addView(label(word), wide())
+                    addView(detail(
+                        if (dictionary.isAdded(word)) "added" else "typed $count ${if (count == 1) "time" else "times"}"
+                    ), wide())
+                }
+                val remove = TextView(this).apply {
+                    this.text = "\u2715"
+                    textSize = LABEL_SP
+                    setTextColor(palette.foregroundSubtle)
+                    setPadding(pad() / 2, pad() / 4, pad() / 2, pad() / 4)
+                    isClickable = true
+                    setOnClickListener {
+                        dictionary.removeWord(word)
+                        dictionary.flush()
+                        refill()
+                    }
+                }
+                list.addView(LinearLayout(this).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(pad(), pad() / 4, pad() / 2, pad() / 4)
+                    addView(text, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+                    addView(remove)
+                }, wide())
+            }
+            if (matching.size > DICTIONARY_SHOWN) {
+                list.addView(detail("${matching.size - DICTIONARY_SHOWN} more - search to find them")
+                    .apply { setPadding(pad(), pad() / 2, pad(), 0) }, wide())
+            }
+        }
+
+        val add = field("add a word")
+        val addButton = TextView(this).apply {
+            text = "add"
+            textSize = LABEL_SP
+            typeface = ResourcesCompat.getFont(this@KeyboardSettingsActivity, R.font.segoeui_semibold)
+            setTextColor(palette.accent)
+            setPadding(pad() / 2, pad() / 2, 0, pad() / 2)
+            isClickable = true
+            setOnClickListener {
+                val word = add.text.toString().trim()
+                if (word.isEmpty()) return@setOnClickListener
+                if (dictionary.addWord(word)) {
+                    dictionary.flush()
+                    add.setText("")
+                    refill()
+                } else {
+                    android.widget.Toast.makeText(
+                        this@KeyboardSettingsActivity, "only letters, 2 to 32 of them",
+                        android.widget.Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
+        column.addView(detail(
+            "hold a suggestion and drop it on the book to add it, or on the bin to forget it. " +
+                "a word you change back after the keyboard corrected it is added by itself."
+        ).apply { setPadding(pad(), pad() / 2, pad(), pad() / 2) }, wide())
+        column.addView(LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(pad(), 0, pad(), pad() / 2)
+            addView(add, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
+            addView(addButton)
+        }, wide())
+        val search = field("search words").apply {
+            doAfterTextChanged { text ->
+                query = text?.toString()?.trim()?.lowercase().orEmpty()
+                refill()
+            }
+        }
+        column.addView(LinearLayout(this).apply {
+            setPadding(pad(), 0, pad(), pad() / 2)
+            addView(search, wide())
+        }, wide())
+        column.addView(list, wide())
+        refill()
+        return column
+    }
+
+    // ---------------------------------------------------------------- backup
+
+    /** Save, load or share the keyboard's settings as a file. */
+    private fun backupPage(): View {
+        fun action(title: String, note: String, run: () -> Unit) = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(pad(), pad() / 2, pad(), pad() / 2)
+            addView(label(title), wide())
+            addView(detail(note), wide())
+            isClickable = true
+            setOnClickListener { run() }
+        }
+        return LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            addView(action("save keyboard settings to a file",
+                "theme, languages, typing, size, tools and added words") {
+                try {
+                    startActivityForResult(Intent(Intent.ACTION_CREATE_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "application/json"
+                        putExtra(Intent.EXTRA_TITLE, KeyboardBackup.fileName())
+                    }, REQUEST_SAVE)
+                } catch (e: ActivityNotFoundException) {
+                    toast("this phone has nowhere to save the file")
+                }
+            }, wide())
+            addView(action("load keyboard settings from a file",
+                "replaces the keyboard's settings with the file's") {
+                try {
+                    startActivityForResult(Intent(Intent.ACTION_OPEN_DOCUMENT).apply {
+                        addCategory(Intent.CATEGORY_OPENABLE)
+                        type = "*/*"
+                    }, REQUEST_LOAD)
+                } catch (e: ActivityNotFoundException) {
+                    toast("this phone has nowhere to open the file from")
+                }
+            }, wide())
+            addView(action("share keyboard settings",
+                "send them to another phone or app") {
+                try {
+                    rocks.gorjan.gokixp.ShareFile.share(
+                        this@KeyboardSettingsActivity, KeyboardBackup.fileName(),
+                        KeyboardBackup.snapshot(this@KeyboardSettingsActivity), "share keyboard settings"
+                    )
+                } catch (e: Exception) {
+                    toast("that could not be shared")
+                }
+            }, wide())
+        }
+    }
+
+    private fun toast(text: String) =
+        android.widget.Toast.makeText(this, text, android.widget.Toast.LENGTH_SHORT).show()
+
+    @Deprecated("Deprecated in Java")
+    override fun onActivityResult(requestCode: Int, resultCode: Int, data: Intent?) {
+        super.onActivityResult(requestCode, resultCode, data)
+        val uri = data?.data ?: return
+        if (resultCode != RESULT_OK) return
+        when (requestCode) {
+            REQUEST_SAVE -> try {
+                contentResolver.openOutputStream(uri)?.use {
+                    it.write(KeyboardBackup.snapshot(this).toByteArray())
+                }
+                toast("keyboard settings saved")
+            } catch (e: Exception) {
+                toast("the file could not be written")
+            }
+            REQUEST_LOAD -> try {
+                val json = contentResolver.openInputStream(uri)?.use { it.bufferedReader().readText() }
+                    ?: throw IllegalStateException()
+                KeyboardBackup.apply(this, json)
+                toast("keyboard settings loaded")
+                recreate()
+            } catch (e: Exception) {
+                toast("that is not a keyboard settings file")
+            }
+        }
+    }
+
     private fun row(title: String, note: String, control: View): View {
         val text = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
@@ -1113,14 +1403,6 @@ class KeyboardSettingsActivity : Activity() {
 
     private fun pad() = (PAD_DP * resources.displayMetrics.density).toInt()
 
-    /**
-     * How much of the screen the language box takes.
-     *
-     * A little over a third: enough that four or five languages are visible at once, which is
-     * what makes it read as a list, and little enough that the "typing" heading underneath it
-     * is on screen at the same time - which is the whole reason the box exists.
-     */
-    private val LANGUAGE_LIST_SHARE = 0.45f
 
 
     /** The slider runs the range the setting allows, so its ends are the real limits. */
@@ -1154,5 +1436,11 @@ class KeyboardSettingsActivity : Activity() {
 
         /** The strength slider moves in fives, for the same reason the hold moves in steps. */
         const val STEP_PERCENT = 5
+
+        /** How many dictionary words are drawn at once; search reaches the rest. */
+        const val DICTIONARY_SHOWN = 200
+
+        const val REQUEST_SAVE = 41
+        const val REQUEST_LOAD = 42
     }
 }
