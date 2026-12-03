@@ -287,6 +287,13 @@ class WP81SettingsView(
     /** Which category each pivot page is, in order; null for the pages that are not one. */
     private val pivotPages = mutableListOf<Category?>()
 
+    /**
+     * Each pivot page's scroller and name, by index, for search to look in. Declared up
+     * here, before the init block that builds the pivot, or they are still null then.
+     */
+    private val pivotPageViews = mutableListOf<View?>()
+    private val pivotTitles = mutableListOf<String>()
+
 
     private val accentGrid = LinearLayout(context)
     private val backgroundRow = LinearLayout(context)
@@ -1336,9 +1343,6 @@ class WP81SettingsView(
         clipToPadding = false
     }
 
-    /** Each pivot page's scroller, by index, for search to look in. Null for none. */
-    private val pivotPageViews = mutableListOf<View?>()
-    private val pivotTitles = mutableListOf<String>()
 
     // ------------------------------------------------------------ search
 
