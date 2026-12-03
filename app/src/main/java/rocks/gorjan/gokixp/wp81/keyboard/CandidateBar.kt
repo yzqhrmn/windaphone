@@ -103,7 +103,10 @@ class CandidateBar(
 
     /** The tools for the `>` row, in order, as id and icon asset. */
     fun setTools(tools: List<Pair<String, String>>) {
-        toolIds = tools.map { it.first }
+        // Asked on every showing of the keyboard; the row only changes when it is reordered.
+        val ids = tools.map { it.first }
+        if (ids == toolIds && toolGlyphs.size == ids.size) return
+        toolIds = ids
         toolGlyphs = tools.map { SvgIcon.fromAsset(context, "$ICONS/${it.second}")?.mutate() }
         invalidate()
     }

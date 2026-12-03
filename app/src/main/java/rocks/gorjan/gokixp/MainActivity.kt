@@ -4658,65 +4658,6 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
 
 
     /**
-     * Reload wallpaper bitmap when app returns to foreground
-     */
-    private fun reloadWallpaperBitmap() {
-        try {
-            val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
-            val (pathKey, uriKey) = getCurrentThemeWallpaperKeys()
-
-            // Check if we have a custom wallpaper URI
-            val uriString = prefs.getString(uriKey, null)
-            if (uriString != null) {
-                val uri = uriString.toUri()
-
-                // Reload with downsampling
-                val options = BitmapFactory.Options().apply {
-                    inJustDecodeBounds = true
-                }
-
-                contentResolver.openInputStream(uri)?.use { stream ->
-                    BitmapFactory.decodeStream(stream, null, options)
-                }
-
-                val displayMetrics = resources.displayMetrics
-                val targetWidth = minOf(displayMetrics.widthPixels, 1080)
-                val targetHeight = minOf(displayMetrics.heightPixels, 1920)
-
-                options.inSampleSize = calculateInSampleSize(options, targetWidth, targetHeight)
-                options.inJustDecodeBounds = false
-                options.inPreferredConfig = Bitmap.Config.RGB_565
-
-                val bitmap = contentResolver.openInputStream(uri)?.use { stream ->
-                    BitmapFactory.decodeStream(stream, null, options)
-                }
-
-                if (bitmap != null) {
-                    val drawable = bitmap.toDrawable(resources)
-                    applyWallpaperDrawable(drawable)
-                    Log.d("MainActivity", "Reloaded wallpaper bitmap: ${bitmap.width}x${bitmap.height}, ${bitmap.byteCount / 1024}KB")
-                }
-            } else {
-                // Check for built-in wallpaper path
-                val path = prefs.getString(pathKey, null)
-                if (path != null) {
-                    try {
-                        val drawable = Drawable.createFromStream(assets.open(path), path)
-                        if (drawable != null) {
-                            applyWallpaperDrawable(drawable)
-                            Log.d("MainActivity", "Reloaded built-in wallpaper: $path")
-                        }
-                    } catch (e: Exception) {
-                        Log.w("MainActivity", "Could not reload built-in wallpaper: $path", e)
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            Log.w("MainActivity", "Error reloading wallpaper bitmap", e)
-        }
-    }
-
-    /**
      * Calculate sample size for bitmap downsampling to reduce memory usage
      */
     private fun calculateInSampleSize(options: BitmapFactory.Options, reqWidth: Int, reqHeight: Int): Int {
@@ -6167,6 +6108,11 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         // the dots current.
         stopNotificationMonitoring()
 
+        // The same for the live tiles' tick: every twelve seconds it re-read the weather, the
+        // battery and the media and redressed every tile on every surface - all of it behind
+        // whatever app the user had opened, for a wall nobody could see. See onStart.
+        wp81LiveTileRunnable?.let { wp81Handler.removeCallbacks(it) }
+
         // With singleTask launch mode and proper manifest settings,
         // the system should handle home screen behavior correctly
 
@@ -6198,11 +6144,20 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         super.onStart()
         Log.d("MainActivity", "onStart called")
 
-        // Reload wallpaper when app comes back to foreground
-        reloadWallpaperBitmap()
+        // The desktop themes' wallpaper used to be decoded from storage here, on the main
+        // thread, every time the launcher came back - and handed to applyWallpaperDrawable,
+        // which on the phone shell does nothing. So it is no longer read at all.
 
         // And pick the dots back up - see onStop, which puts them down.
         startNotificationMonitoring()
+
+        // The live tiles' tick, put down in onStop. Run at once rather than after its usual
+        // twelve seconds, so the clock, the weather and the battery are current the moment
+        // Start is on screen; it posts its own next run from there.
+        wp81LiveTileRunnable?.let {
+            wp81Handler.removeCallbacks(it)
+            wp81Handler.post(it)
+        }
     }
 
     override fun onNewIntent(intent: Intent?) {
@@ -7305,16 +7260,26 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     }
 
     private fun checkForNewApps() {
-        try {
-            val currentAppCount = getCurrentLaunchableAppCount()
-
-            if (currentAppCount != lastKnownAppCount) {
-                detectAppChanges()
-                lastKnownAppCount = currentAppCount
+        // Counted off the main thread: it is a blocking call into the package manager, and
+        // this runs every time the launcher comes back - the moment the user is waiting for
+        // Start to answer. Only a count that has changed comes back to do anything.
+        Thread {
+            val currentAppCount = try {
+                getCurrentLaunchableAppCount()
+            } catch (e: Exception) {
+                Log.e("MainActivity", "Error checking for new apps", e)
+                return@Thread
             }
-        } catch (e: Exception) {
-            Log.e("MainActivity", "Error checking for new apps", e)
-        }
+            runOnUiThread {
+                if (isDestroyed || currentAppCount == lastKnownAppCount) return@runOnUiThread
+                try {
+                    detectAppChanges()
+                    lastKnownAppCount = currentAppCount
+                } catch (e: Exception) {
+                    Log.e("MainActivity", "Error checking for new apps", e)
+                }
+            }
+        }.start()
     }
 
     private fun detectAppChanges() {
@@ -7361,23 +7326,15 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         }
     }
 
+    /**
+     * Used to ask the package manager for every launchable app on the main thread every 30
+     * seconds while Start was up. Installs and removals already arrive as they happen through
+     * the LauncherApps callback, and [onResume] checks once more on the way back in, so the
+     * poll was a blocking call twice a minute for nothing. Kept as a name so the callers read
+     * as they did; it now only makes sure no old poll is left running.
+     */
     private fun startPeriodicAppChecking() {
-        stopPeriodicAppChecking() // Stop any existing checker
-
-        appCheckRunnable = Runnable {
-            checkForNewApps()
-
-            // Schedule next check
-            appCheckRunnable?.let { runnable ->
-                handler.postDelayed(runnable, APP_CHECK_INTERVAL)
-            }
-        }
-
-        // Start first check after a short delay
-        appCheckRunnable?.let { runnable ->
-            handler.postDelayed(runnable, 5000) // 5 seconds initial delay
-        }
-
+        stopPeriodicAppChecking()
     }
 
     private fun stopPeriodicAppChecking() {

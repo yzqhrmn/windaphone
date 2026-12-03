@@ -266,8 +266,6 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
         keyboard?.numberRow = themeManager.getWP81KeyboardNumberRow()
         // Folded and unfolded screens each have their own shape and key height.
         val unfolded = isUnfolded()
-        android.util.Log.d("WP81KbShape", "apply unfolded=$unfolded width=${keyboard?.width} " +
-            "shape=${themeManager.getWP81KbShape(unfolded)} h=${themeManager.getWP81KbKeyHeightFor(unfolded)}")
         keyboard?.keyHeightScale = themeManager.getWP81KbKeyHeightFor(unfolded) / 100f
         keyboard?.let { kb ->
             kb.shape = when (themeManager.getWP81KbShape(unfolded)) {

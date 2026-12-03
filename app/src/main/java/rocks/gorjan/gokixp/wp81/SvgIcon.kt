@@ -82,15 +82,40 @@ class SvgIcon private constructor(
 
     companion object {
 
+        /** One file's shapes, read once. The paths are only ever drawn, never changed. */
+        private class Shapes(val paths: List<Path>, val width: Float, val height: Float)
+
+        /**
+         * Every icon already read, by asset path. A tile's glyph, a command strip's rings and
+         * the keyboard's tools are asked for again every time they are built - opening an
+         * app, showing the keyboard - and reading and parsing the file each time was the
+         * whole cost of an icon. Each caller still gets its own drawable, and so its own
+         * paint and colour; only the shapes are shared.
+         */
+        private val cache = android.util.LruCache<String, Shapes>(CACHE_SIZE)
+
+        /** Files that are not an SVG this can draw, so they are not read again either. */
+        private val unreadable = java.util.Collections.synchronizedSet(HashSet<String>())
+
         /** Reads [path] out of the assets, or null if it is not an SVG this can draw. */
-        fun fromAsset(context: Context, path: String): SvgIcon? = try {
-            context.assets.open(path).use { parse(it) }
-        } catch (e: Exception) {
-            Log.w("SvgIcon", "Could not read $path", e)
-            null
+        fun fromAsset(context: Context, path: String): SvgIcon? {
+            cache.get(path)?.let { return SvgIcon(it.paths, it.width, it.height) }
+            if (path in unreadable) return null
+            val shapes = try {
+                context.assets.open(path).use { parse(it) }
+            } catch (e: Exception) {
+                Log.w("SvgIcon", "Could not read $path", e)
+                null
+            }
+            if (shapes == null) {
+                unreadable.add(path)
+                return null
+            }
+            cache.put(path, shapes)
+            return SvgIcon(shapes.paths, shapes.width, shapes.height)
         }
 
-        private fun parse(input: java.io.InputStream): SvgIcon? {
+        private fun parse(input: java.io.InputStream): Shapes? {
             val parser = Xml.newPullParser()
             parser.setFeature(XmlPullParser.FEATURE_PROCESS_NAMESPACES, false)
             parser.setInput(input, null)
@@ -135,10 +160,13 @@ class SvgIcon private constructor(
                     }
                 }
             }
-            return if (paths.isEmpty()) null else SvgIcon(paths, width, height)
+            return if (paths.isEmpty()) null else Shapes(paths, width, height)
         }
 
         /** What the set is drawn on, and the fallback for a file that does not say. */
         private const val DEFAULT_VIEWPORT = 76f
+
+        /** Icons kept parsed. A few hundred paths is a few hundred KB at most. */
+        private const val CACHE_SIZE = 400
     }
 }
