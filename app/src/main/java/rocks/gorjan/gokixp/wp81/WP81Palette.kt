@@ -43,6 +43,37 @@ data class WP81Palette(
     fun onAccent(): Int = Color.WHITE
 
     /**
+     * Text to set on an accent fill that has to be *read* - a message bubble, not a tile.
+     *
+     * White, as [onAccent] says, unless the accent is too light for white to read on: a
+     * yellow, a lime, or a pale colour from the spectrum picker. Then black.
+     */
+    @ColorInt
+    fun readableOnAccent(): Int = readableOn(accent)
+
+    /**
+     * The accent as a colour for *text* on [ground]: itself if it can be read there, the
+     * ordinary foreground if it is too close - a dark custom accent on the dark theme, a
+     * pale one on the light theme.
+     */
+    @ColorInt
+    fun accentTextOn(@ColorInt ground: Int = background): Int {
+        val opaque = androidx.core.graphics.ColorUtils.setAlphaComponent(ground, 255)
+        val contrast = androidx.core.graphics.ColorUtils.calculateContrast(
+            androidx.core.graphics.ColorUtils.setAlphaComponent(accent, 255), opaque)
+        return if (contrast >= 2.0) accent else foreground
+    }
+
+    /** White or black, whichever reads on [fill]; white wins a near tie. */
+    @ColorInt
+    fun readableOn(@ColorInt fill: Int): Int {
+        val opaque = androidx.core.graphics.ColorUtils.setAlphaComponent(fill, 255)
+        val white = androidx.core.graphics.ColorUtils.calculateContrast(Color.WHITE, opaque)
+        val black = androidx.core.graphics.ColorUtils.calculateContrast(Color.BLACK, opaque)
+        return if (white >= 3.0 || white >= black) Color.WHITE else Color.BLACK
+    }
+
+    /**
      * The accent's opposite on the colour wheel.
      *
      * For the one mark that has to be seen rather than read: the unread dot sits on the

@@ -289,7 +289,7 @@ class MessagingApp(
             textSize = 19f
             maxLines = 1
             ellipsize = android.text.TextUtils.TruncateAt.END
-            setTextColor(if (thread.unread > 0) palette.accent else palette.foreground)
+            setTextColor(if (thread.unread > 0) palette.accentTextOn() else palette.foreground)
             includeFontPadding = false
         }, wide())
         text.addView(TextView(context).apply {

@@ -77,7 +77,9 @@ class MetroPanorama(
     private val headerRow = LinearLayout(context).apply {
         orientation = HORIZONTAL
     }
-    private val pageHost = PageHost(context)
+    // Unclipped, so a section's own strip (see [barredPage]) and a full-width page such as
+    // the dialer can run back over the left margin to the screen's edge.
+    private val pageHost = PageHost(context).apply { clipChildren = false }
 
     /** The section names, and every label drawn for them - one per name per repeat. */
     private val titleTexts = mutableListOf<String>()
@@ -343,7 +345,12 @@ class MetroPanorama(
             page.translationX = delta * width
             // A page that is nowhere near the screen is not drawn at all, which keeps a
             // panorama of six lists to the cost of the one or two actually visible.
-            page.visibility = if (kotlin.math.abs(delta) < 1.2f) VISIBLE else INVISIBLE
+            //
+            // And one a whole page away is not drawn either. The host does not clip, so a
+            // page's strip can reach back over the panorama's left margin to the edge of
+            // the screen - and the section to the left, sitting one page over, would
+            // otherwise show its last sliver in that same margin.
+            page.visibility = if (kotlin.math.abs(delta) < 0.97f) VISIBLE else INVISIBLE
         }
         headerRow.translationX = -titleOffsetFor(position) +
             if (pivotStyle) dp(PIVOT_EDGE_DP).toFloat() else 0f

@@ -470,7 +470,7 @@ class MessageThread(
             textSize = 16f
             setPadding(dp(12), dp(9), dp(12), dp(10))
             setBackgroundColor(if (outgoing) palette.accent else theirs())
-            setTextColor(if (outgoing) palette.onAccent() else palette.foreground)
+            setTextColor(if (outgoing) palette.readableOnAccent() else palette.foreground)
             // Whatever is in a message that leads somewhere: addresses, numbers, links.
             // Web links land in this shell's own browser, because the launcher claims them
             // - and a number handed to the phone opens the keypad in this very app.
@@ -482,7 +482,7 @@ class MessageThread(
             // On the accent there is no colour left to be a link, so those are underlined
             // white; on the grey they are the accent, like every other thing in this shell
             // that can be tapped.
-            setLinkTextColor(if (outgoing) palette.onAccent() else palette.accent)
+            setLinkTextColor(if (outgoing) palette.readableOnAccent() else palette.accentTextOn(theirs()))
             highlightColor = Color.TRANSPARENT
             // Only watched, never answered: the field goes on handling the press itself,
             // which is what puts the list of commands up. See [heldItems].
