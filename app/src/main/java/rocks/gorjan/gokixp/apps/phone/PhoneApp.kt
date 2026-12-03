@@ -170,19 +170,51 @@ class PhoneApp(
             onHeld = { person, anchorY -> showContactMenu(person, anchorY) }
         }
 
+        // Phone, the dialer and the book are one program: four sections along the top,
+        // and every way into any of them - the Phone tile, People, a dial intent - opens
+        // this window on the section it asked for. Back from a section is back out of
+        // Phone, and nothing opens a second window that Phone cannot be reached from.
+        keypadPage = buildKeypadPage()
         panorama.addPage("favourites", page(favouritesColumn) {})
-        panorama.addPage("history", page(historyColumn) { extendHistory() })
-        panorama.addPage("contacts", contactsPage)
+        panorama.addPage("dialer", keypadPage)
+        // The pad runs the full width of the screen: pulled back over the inset the
+        // panorama gives every section on the left, and as wide again on the right.
+        (keypadPage.layoutParams as? FrameLayout.LayoutParams)?.let { lp ->
+            lp.marginStart = -dp(PAGE_MARGIN_DP)
+            keypadPage.layoutParams = lp
+        }
+        // The two sections with commands carry their own strip, at the foot of the page
+        // itself: it slides in and out with the section as the panorama is swiped, rather
+        // than popping up once the swipe has settled.
+        historyBar = buildHistoryBar()
+        contactsBar = buildContactsBar()
+        panorama.addPage("history", barredPage(page(historyColumn) { extendHistory() }, historyBar))
+        panorama.addPage("contacts", barredPage(contactsPage, contactsBar))
 
         column.addView(panorama, LinearLayout.LayoutParams(MATCH, 0, 1f))
         root.addView(column, FrameLayout.LayoutParams(MATCH, MATCH))
 
-        val bar = buildAppBar()
-        appBar = bar
-        root.addView(bar, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM))
-        // The sections stop above the strip rather than running under it, so the last row
-        // of a list is reachable instead of sitting behind the buttons.
-        column.setPadding(0, 0, 0, dp(MetroAppBar.HEIGHT_DP))
+        // Back closes the menu of the strip on screen, so the program is told which that is
+        // as each swipe settles; a menu left open on a section swiped away is folded up.
+        fun showBarFor(page: Int) {
+            historyBar.closeMenu()
+            contactsBar.closeMenu()
+            appBar = when (page) {
+                PAGE_HISTORY -> historyBar
+                PAGE_CONTACTS -> contactsBar
+                else -> null
+            }
+        }
+        // The two sections with a strip keep room for it at their own foot, so the last
+        // row of the list can be scrolled clear of it.
+        column.setPadding(0, 0, 0, 0)
+        historyColumn.setPadding(
+            historyColumn.paddingLeft, historyColumn.paddingTop, historyColumn.paddingRight,
+            historyColumn.paddingBottom + dp(MetroAppBar.HEIGHT_DP)
+        )
+        contactsPage.setPadding(0, 0, 0, dp(MetroAppBar.HEIGHT_DP))
+        panorama.onPageSettled = { index -> showBarFor(index) }
+        showBarFor(-1)
 
         // The jump grid measures itself against the whole display, because that is what it
         // covers - so it is put up over the app rather than inside the page, which is only
@@ -210,7 +242,12 @@ class PhoneApp(
         // Favourites first, which is the whole argument for having the section: the people
         // you actually ring are four or five, and every other way of reaching them starts
         // with scrolling past everybody you do not.
-        panorama.goTo(PAGE_FAVOURITES, animated = false)
+        when (startPage()) {
+            START_HISTORY -> panorama.goTo(PAGE_HISTORY, animated = false)
+            START_KEYPAD -> panorama.goTo(PAGE_KEYPAD, animated = false)
+            else -> panorama.goTo(PAGE_FAVOURITES, animated = false)
+        }
+        showBarFor(panorama.currentPage())
 
         refresh()
         return root
@@ -239,12 +276,57 @@ class PhoneApp(
      * it is the ring. Everything else is a command about the app rather than about a call
      * - which of the phone's roles it holds, and clearing the log.
      */
-    private fun buildAppBar(): MetroAppBar {
-        val bar = MetroAppBar(context, palette)
-        bar.addCommand(KEYPAD_ICON) { showDialer() }
-        bar.menu = {
+    private lateinit var historyBar: MetroAppBar
+    private lateinit var contactsBar: MetroAppBar
+
+    /**
+     * A section with its strip at its foot, as one page of the panorama.
+     *
+     * The strip is pulled out over the inset the panorama gives every section on the left,
+     * so it runs the width of the screen. Hidden while the page rests beside the one on
+     * screen: pulled out that far, it would otherwise reach a sliver onto the screen.
+     */
+    private fun barredPage(content: View, bar: MetroAppBar): View {
+        val page = object : FrameLayout(context) {
+            override fun setTranslationX(translationX: Float) {
+                super.setTranslationX(translationX)
+                val step = (parent as? View)?.width ?: 0
+                alpha = if (step > 0 && kotlin.math.abs(translationX) >= step * 0.97f) 0f else 1f
+            }
+        }
+        page.clipChildren = false
+        page.addView(content, FrameLayout.LayoutParams(MATCH, MATCH))
+        page.addView(bar, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM).apply {
+            marginStart = -dp(PAGE_MARGIN_DP)
+        })
+        return page
+    }
+
+    /** The history's strip: clearing it, and the program's menu. */
+    private fun buildHistoryBar(): MetroAppBar = MetroAppBar(context, palette).apply {
+        addCommand(DELETE_ICON) {
+            if (history.isNotEmpty()) confirmClearHistory() else notify("No calls to delete")
+        }
+        menu = phoneMenu(onHistory = true)
+    }
+
+    /** The book's strip: looking somebody up, a new contact, and the program's menu. */
+    private fun buildContactsBar(): MetroAppBar = MetroAppBar(context, palette).apply {
+        addCommand(SEARCH_ICON) { showContacts(search = true) }
+        addCommand(ADD_ICON) { onNewContact(dialerField?.text?.toString().orEmpty()) }
+        menu = phoneMenu(onHistory = false)
+    }
+
+    private fun phoneMenu(onHistory: Boolean): () -> List<MetroAppBar.Item> = {
             buildList {
                 add(MetroAppBar.Item("refresh") { refresh() })
+                add(MetroAppBar.Item("speed dial") { showSpeedDial() })
+                // Which page Phone opens on. The other two are offered; the one in use is
+                // what the app just opened on, so it needs no line of its own.
+                val current = startPage()
+                for ((key, label) in START_PAGES) {
+                    if (key != current) add(MetroAppBar.Item("open on $label") { setStartPage(key) })
+                }
                 if (!isThePhone()) {
                     add(MetroAppBar.Item("default phone app") { onBecomeDialer() })
                 } else if (needsBluetoothName()) {
@@ -258,12 +340,10 @@ class PhoneApp(
                             arrayOf(android.Manifest.permission.BLUETOOTH_CONNECT))
                     })
                 }
-                if (panorama.currentPage() == PAGE_HISTORY && history.isNotEmpty()) {
+                if (onHistory && history.isNotEmpty()) {
                     add(MetroAppBar.Item("delete all") { confirmClearHistory() })
                 }
             }
-        }
-        return bar
     }
 
     // ---------------------------------------------------------------- search
@@ -282,22 +362,35 @@ class PhoneApp(
      * it back until they come out. See [rocks.gorjan.gokixp.wp81.WP81Searchable].
      */
     override fun searchAction(): (() -> Unit)? =
-        if (overlays.isNotEmpty() || !::contactsPage.isInitialized) null
-        else ({ searchContacts() })
+        if (overlays.isNotEmpty()) null
+        else ({ showContacts(search = true) })
 
     /**
-     * Looking somebody up: the contacts section, with its search band already open.
+     * The book, as its own section - and with its search band open when [search].
      *
-     * The band folds the letters away under the reader's eye where they are already
-     * standing on the book, and does not where the panorama is carrying the page in at the
-     * same moment - a second animation over the first makes the arrival stutter. See
-     * [rocks.gorjan.gokixp.wp81.MetroIndexList.beginSearch].
+     * The band folds the letters away under the reader's eye where they are already on the
+     * book, and does not where the panorama is carrying the page in at the same moment - a
+     * second animation over the first makes the arrival stutter.
      */
-    private fun searchContacts() {
+    fun showContacts(search: Boolean = false) {
+        if (!::panorama.isInitialized) return
         val standingOnIt = panorama.currentPage() == PAGE_CONTACTS
         if (!standingOnIt) panorama.goTo(PAGE_CONTACTS, animated = true)
-        contactsPage.beginSearch(animated = standingOnIt)
+        if (search) contactsPage.beginSearch(animated = standingOnIt)
     }
+
+    /** Which page Phone opens on: favourites, history or the keypad. */
+    private fun startPage(): String =
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_START_PAGE, START_FAVOURITES) ?: START_FAVOURITES
+
+    private fun setStartPage(key: String) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putString(KEY_START_PAGE, key).apply()
+        val label = START_PAGES.firstOrNull { it.first == key }?.second ?: key
+        notify("Phone will open on $label")
+    }
+
 
     /**
      * The book answers for its own jump grid and its own search band, both of which are
@@ -645,7 +738,8 @@ class PhoneApp(
 
         val text = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
         text.addView(TextView(context).apply {
-            this.text = entry.title + if (entry.count > 1) "  (${entry.count})" else ""
+            // The count is on the line under it, with the times it stands for.
+            this.text = entry.title
             typeface = font(R.font.segoeui_regular)
             textSize = 19f
             maxLines = 1
@@ -657,20 +751,27 @@ class PhoneApp(
             includeFontPadding = false
         }, wide())
         text.addView(TextView(context).apply {
-            // The clock, and how long it lasted. Which day it was is written once over the
-            // day's rows instead of on each of them - see [dayHeading]. The number is not
-            // repeated here either: it is either the title of the row already, or it is one
-            // tap away on their card.
-            this.text = listOfNotNull(
-                timeOf(context, entry.at).takeIf { it.isNotBlank() },
-                lasted(entry.seconds)
-            ).joinToString("  ·  ")
+            // Which way it went, in its own colour, and how many calls the row stands for.
+            // Then every one of them: the time it was made and, where it connected, how
+            // long it lasted. Which day it was is written once over the day's rows instead
+            // of on each - see [dayHeading].
+            // The arrow already says which way it went; the words only count the calls.
+            val head = if (entry.count > 1) "${entry.count} times" else ""
+            val moments = entry.calls.ifEmpty {
+                listOf(PhoneHistory.Moment(0L, entry.at, entry.seconds))
+            }
+            val shown = moments.take(TIMES_SHOWN).joinToString("  ·  ") { call ->
+                val time = timeOf(context, call.at)
+                lasted(call.seconds)?.let { "$time ($it)" } ?: time
+            } + if (moments.size > TIMES_SHOWN) "  ·  …" else ""
+            val total = moments.sumOf { it.seconds }
+            val totalPart = if (moments.size > 1 && total > 0) "\ntalked ${lasted(total)} in all" else ""
+            this.text = if (head.isEmpty()) "$shown$totalPart" else "$head\n$shown$totalPart"
             typeface = font(R.font.segoeui_regular)
             textSize = 12f
-            maxLines = 1
-            ellipsize = android.text.TextUtils.TruncateAt.END
             setTextColor(palette.foregroundSubtle)
             setPadding(0, dp(3), 0, 0)
+            setLineSpacing(dp(2).toFloat(), 1f)
         }, wide())
         // Squared off with the top of the title rather than centred on the whole block,
         // so that the rings beside it line up with the name and not with the gap under it.
@@ -788,10 +889,18 @@ class PhoneApp(
             )
         )
         scaleType = ImageView.ScaleType.FIT_CENTER
-        imageTintList = android.content.res.ColorStateList.valueOf(
-            if (entry.direction == PhoneHistory.Direction.MISSED) MISSED_RED
-            else palette.foregroundSubtle
-        )
+        imageTintList = android.content.res.ColorStateList.valueOf(directionColor(entry.direction))
+    }
+
+    /**
+     * The colour each way a call went is told apart by: red for missed, the call key's
+     * green for outgoing, and blue for incoming. Fixed rather than the accent, so the
+     * three read the same whatever the phone is themed.
+     */
+    private fun directionColor(direction: PhoneHistory.Direction): Int = when (direction) {
+        PhoneHistory.Direction.MISSED -> MISSED_RED
+        PhoneHistory.Direction.OUTGOING -> CALL_GREEN
+        PhoneHistory.Direction.INCOMING -> INCOMING_BLUE
     }
 
     /**
@@ -849,30 +958,23 @@ class PhoneApp(
             .apply { marginEnd = dp(12) })
 
         val text = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        // The coloured arrow says which way it went; the words say when, and how long.
         text.addView(TextView(context).apply {
-            this.text = when (entry.direction) {
-                PhoneHistory.Direction.OUTGOING -> "outgoing"
-                PhoneHistory.Direction.INCOMING -> "incoming"
-                PhoneHistory.Direction.MISSED -> "missed"
-            }
+            this.text = momentOf(context, entry.at)
             typeface = font(R.font.segoeui_regular)
             textSize = 16f
-            setTextColor(
-                if (entry.direction == PhoneHistory.Direction.MISSED) MISSED_RED
-                else palette.foreground
-            )
+            setTextColor(palette.foreground)
             includeFontPadding = false
         }, wide())
-        text.addView(TextView(context).apply {
-            this.text = listOfNotNull(
-                momentOf(context, entry.at).takeIf { it.isNotBlank() },
-                lasted(entry.seconds)
-            ).joinToString("  ·  ")
-            typeface = font(R.font.segoeui_regular)
-            textSize = 12f
-            setTextColor(palette.foregroundSubtle)
-            setPadding(0, dp(3), 0, 0)
-        }, wide())
+        lasted(entry.seconds)?.let { length ->
+            text.addView(TextView(context).apply {
+                this.text = length
+                typeface = font(R.font.segoeui_regular)
+                textSize = 12f
+                setTextColor(palette.foregroundSubtle)
+                setPadding(0, dp(3), 0, 0)
+            }, wide())
+        }
         row.addView(text, LinearLayout.LayoutParams(0, WRAP, 1f))
         return row
     }
@@ -930,9 +1032,165 @@ class PhoneApp(
                 // somebody - and a withheld caller never reaches this list, so there is
                 // always a number there to take.
                 add(WP81ContextMenu.Item("copy number") { copyNumber(entry.number) })
+                add(WP81ContextMenu.Item("delete") { deleteHistoryRow(entry) })
             },
             anchor
         )
+    }
+
+    /** Takes one row of the history - every call folded into it - out of the log. */
+    private fun deleteHistoryRow(entry: PhoneHistory.Entry) {
+        if (!PhoneHistory.canWrite(context)) {
+            onRequestPermissions(PhoneHistory.permissions())
+            return
+        }
+        val ids = entry.calls.map { it.id }.filter { it > 0L }
+        if (ids.isEmpty()) return
+        PhoneHistory.delete(context, ids) { readHistory() }
+    }
+
+    // ---------------------------------------------------------------- speed dial
+
+    /** Who is on a speed-dial key: their number, and the name to show for it. */
+    private data class SpeedDial(val number: String, val name: String)
+
+    private fun speedDial(digit: Char): SpeedDial? {
+        val stored = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+            .getString(KEY_SPEED_DIAL + digit, null) ?: return null
+        val number = stored.substringBefore('\n')
+        if (number.isBlank()) return null
+        return SpeedDial(number, stored.substringAfter('\n', number))
+    }
+
+    private fun setSpeedDial(digit: Char, entry: SpeedDial?) {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit().apply {
+            if (entry == null) remove(KEY_SPEED_DIAL + digit)
+            else putString(KEY_SPEED_DIAL + digit, entry.number + "\n" + entry.name)
+        }.apply()
+    }
+
+    /**
+     * A digit held on the pad: ring whoever is on it.
+     *
+     * An empty key is offered to be filled rather than doing nothing - with the number on
+     * the pad, if one is typed, since that is most likely what the hold was for; otherwise
+     * from the book.
+     */
+    private fun speedDialPressed(digit: Char, typed: EditText) {
+        speedDial(digit)?.let { entry ->
+            place(entry.number)
+            return
+        }
+        val number = typed.text.toString().filter { it.isDigit() || it == '+' }
+        if (number.isNotEmpty()) {
+            dialog.confirm(
+                "speed dial $digit",
+                "nobody is on $digit yet. put $number on it?",
+                "save"
+            ) {
+                setSpeedDial(digit, SpeedDial(number, number))
+                notify("Speed dial $digit: $number")
+            }
+        } else {
+            pickForSpeedDial(digit) {}
+        }
+    }
+
+    /**
+     * The nine keys and who is on each: tap one to choose somebody for it, hold one to
+     * empty it.
+     */
+    private fun showSpeedDial() {
+        val page = overlayPage()
+        page.addView(MetroPageHeader(context, palette).apply {
+            setTitle("speed dial")
+            onBack = { dismissOverlay(page) }
+        }, wide())
+        val list = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        fun fill() {
+            list.removeAllViews()
+            for (digit in '1'..'9') {
+                val entry = speedDial(digit)
+                val row = LinearLayout(context).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    gravity = Gravity.CENTER_VERTICAL
+                    setPadding(dp(PAGE_MARGIN_DP), dp(10), dp(PAGE_MARGIN_DP), dp(10))
+                    isClickable = true
+                    setOnClickListener { pickForSpeedDial(digit) { fill() } }
+                    setOnLongClickListener {
+                        if (entry != null) {
+                            setSpeedDial(digit, null)
+                            fill()
+                        }
+                        true
+                    }
+                    TiltEffect.apply(this)
+                }
+                row.addView(TextView(context).apply {
+                    text = digit.toString()
+                    typeface = font(R.font.segoeui_light)
+                    textSize = 36f
+                    includeFontPadding = false
+                    setTextColor(palette.accent)
+                }, LinearLayout.LayoutParams(dp(48), WRAP))
+                val words = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+                words.addView(TextView(context).apply {
+                    text = entry?.name ?: "not set"
+                    typeface = font(R.font.segoeui_regular)
+                    textSize = 19f
+                    maxLines = 1
+                    ellipsize = android.text.TextUtils.TruncateAt.END
+                    setTextColor(if (entry == null) palette.foregroundSubtle else palette.foreground)
+                }, wide())
+                if (entry != null && entry.name != entry.number) {
+                    words.addView(TextView(context).apply {
+                        text = entry.number
+                        typeface = font(R.font.segoeui_regular)
+                        textSize = 13f
+                        setTextColor(palette.foregroundSubtle)
+                    }, wide())
+                }
+                row.addView(words, LinearLayout.LayoutParams(0, WRAP, 1f))
+                list.addView(row, wide())
+            }
+            list.addView(TextView(context).apply {
+                text = "tap a key to choose who is on it, hold it to empty it. " +
+                    "on the dialer, hold the digit to call."
+                typeface = font(R.font.segoeui_regular)
+                textSize = 13f
+                setTextColor(palette.foregroundSubtle)
+                setPadding(dp(PAGE_MARGIN_DP), dp(16), dp(PAGE_MARGIN_DP), dp(24))
+            }, wide())
+        }
+        fill()
+        page.addView(ScrollView(context).apply {
+            overScrollMode = View.OVER_SCROLL_NEVER
+            addView(list, FrameLayout.LayoutParams(MATCH, WRAP))
+        }, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        pushOverlay(page)
+    }
+
+    /** The book, to choose somebody for a speed-dial key; then which of their numbers. */
+    private fun pickForSpeedDial(digit: Char, done: () -> Unit) {
+        val page = overlayPage()
+        page.addView(MetroPageHeader(context, palette).apply {
+            setTitle("speed dial $digit")
+            onBack = { dismissOverlay(page) }
+        }, wide())
+        val list = rocks.gorjan.gokixp.apps.people.ContactList(context, palette)
+        list.setItems(contacts)
+        list.onPick = { person ->
+            chooseNumber(person) { number ->
+                setSpeedDial(digit, SpeedDial(number, person.name))
+                notify("Speed dial $digit: ${person.name}")
+                dismissOverlay(page)
+                done()
+            }
+        }
+        page.addView(list, LinearLayout.LayoutParams(MATCH, 0, 1f).apply {
+            marginStart = dp(PAGE_MARGIN_DP)
+        })
+        pushOverlay(page)
     }
 
     // ---------------------------------------------------------------- keypad
@@ -955,15 +1213,38 @@ class PhoneApp(
      * dial was replaced.
      */
     fun showDialer(prefill: String? = null) {
-        val page = overlayPage()
-        val header = MetroPageHeader(context, palette).apply {
-            // The pad is the keypad; the page is the dialer. What is on screen is a number
-            // being put together and the people it might be, and only one part of that is
-            // keys - naming the whole page after them named it after its furniture.
-            setTitle("dialer")
-            onBack = { dismissOverlay(page) }
+        if (!::panorama.isInitialized) return
+        prefill?.let { number ->
+            dialerField?.let { field ->
+                field.setText(number)
+                field.setSelection(field.text.length)
+            }
         }
-        page.addView(header, wide())
+        panorama.goTo(PAGE_KEYPAD, animated = false)
+    }
+
+    /** The dialer section: who the keys could mean, the number, and the pad. */
+    private lateinit var keypadPage: LinearLayout
+
+    /** The number being put together, for the strip's add and for a prefilled dial. */
+    private var dialerField: EditText? = null
+
+    private fun buildKeypadPage(): LinearLayout {
+        val prefill: String? = null
+        // A section of the panorama, which already insets its pages on the left; the pad
+        // is drawn edge to edge inside that and keeps its own margins.
+        // Hidden while it rests beside the section on screen. It runs edge to edge, so
+        // parked a page away it still reached a sliver onto the screen, and the keys
+        // showed down the side of the favourites and the history.
+        val page = object : LinearLayout(context) {
+            override fun setTranslationX(translationX: Float) {
+                super.setTranslationX(translationX)
+                // Measured against the section's width - the panorama's step - not the
+                // page's own, which is wider by the inset it is pulled out over.
+                val step = (parent as? View)?.width ?: 0
+                alpha = if (step > 0 && kotlin.math.abs(translationX) >= step * 0.97f) 0f else 1f
+            }
+        }.apply { orientation = LinearLayout.VERTICAL }
 
         // Who that could be, as it is typed. The one thing a modern keypad can do that the
         // phone's could not, and the answer to the commonest reason for opening one: a
@@ -992,7 +1273,9 @@ class PhoneApp(
         val keys = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             // Only the last row's own margin below it, because the rows carry the rest.
-            setPadding(dp(KEYPAD_MARGIN_DP), dp(6), dp(KEYPAD_MARGIN_DP), dp(10))
+            // Edge to edge: the page itself is pulled out to the screen's sides (see where
+            // it is added to the panorama), so only a hair of air is left at each.
+            setPadding(dp(KEYPAD_EDGE_DP), dp(6), dp(KEYPAD_EDGE_DP), dp(10))
         }
 
         // The number, in a key of its own at the head of the pad. It used to sit on the
@@ -1020,6 +1303,7 @@ class PhoneApp(
             setText(prefill.orEmpty())
             setSelection(text.length)
         }
+        dialerField = typed
         // Not applyToField, which is the white box a form has. This one is a key, drawn in
         // the page's own colours, so only the caret and the band behind a selection need
         // saying.
@@ -1091,7 +1375,10 @@ class PhoneApp(
                 keyView(
                     key,
                     onTap = { write(typed, key.digit) },
-                    onHold = { second -> write(typed, second) }
+                    onHold = { second -> write(typed, second) },
+                    // Holding 1 to 9 rings whoever is on that speed dial.
+                    onSpeedDial = if (key.digit in '1'..'9') ({ speedDialPressed(key.digit, typed) })
+                    else null
                 ),
                 keyCell(dp(KEY_DP))
             )
@@ -1105,10 +1392,7 @@ class PhoneApp(
         val foot = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
         foot.addView(footKey(ADD_ICON, keyFill()) {
             val number = typed.text.toString()
-            if (number.isNotEmpty()) {
-                dismissOverlay(page)
-                onNewContact(number)
-            }
+            if (number.isNotEmpty()) onNewContact(number)
         }, keyCell(dp(FOOT_DP)))
         // Green rather than the accent, and the same green the call screen answers in -
         // this is the other end of the same act. See CALL_GREEN, which says why the two
@@ -1128,7 +1412,7 @@ class PhoneApp(
         page.addView(keys, wide())
 
         repaint()
-        pushOverlay(page)
+        return page
     }
 
     /**
@@ -1245,7 +1529,12 @@ class PhoneApp(
      */
     private data class Key(val digit: Char, val letters: String, val held: Char? = null)
 
-    private fun keyView(key: Key, onTap: () -> Unit, onHold: (Char) -> Unit): View =
+    private fun keyView(
+        key: Key,
+        onTap: () -> Unit,
+        onHold: (Char) -> Unit,
+        onSpeedDial: (() -> Unit)? = null
+    ): View =
         LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
@@ -1267,6 +1556,12 @@ class PhoneApp(
                     // not something the line can hear, it is how a country code is written
                     // down - and the framework gives the shell's tick as it claims a hold.
                     onHold(second)
+                    true
+                }
+            }
+            if (key.held == null && onSpeedDial != null) {
+                setOnLongClickListener {
+                    onSpeedDial()
                     true
                 }
             }
@@ -1372,8 +1667,9 @@ class PhoneApp(
 
     private companion object {
         const val PAGE_FAVOURITES = 0
-        const val PAGE_HISTORY = 1
-        const val PAGE_CONTACTS = 2
+        const val PAGE_KEYPAD = 1
+        const val PAGE_HISTORY = 2
+        const val PAGE_CONTACTS = 3
 
         /** No day yet, for [lastHistoryDay]. Not zero: that is what an undated call gives. */
         const val NO_DAY = Long.MIN_VALUE
@@ -1393,9 +1689,30 @@ class PhoneApp(
          */
         const val MISSED_RED = CALL_RED
 
+        /** Incoming calls, in the phone's own blue. See [directionColor]. */
+        const val INCOMING_BLUE = 0xFF1BA1E2.toInt()
+
+        /** How many of a row's calls are listed with their times before it says "…". */
+        const val TIMES_SHOWN = 4
+
         /** Spelled here as every class in this shell spells it, beside the marks it names. */
         const val ICON_DIR = "custom_icons_8"
         const val KEYPAD_ICON = "$ICON_DIR/appbar.dial.svg"
+        const val CONTACTS_ICON = "$ICON_DIR/appbar.book.contact.svg"
+        const val SEARCH_ICON = "$ICON_DIR/appbar.magnify.svg"
+
+        const val PREFS = "taskbar_widget_prefs"
+        const val DELETE_ICON = "$ICON_DIR/appbar.delete.svg"
+        const val KEY_START_PAGE = "wp81_phone_start_page"
+        const val KEY_SPEED_DIAL = "wp81_phone_speed_dial_"
+        const val START_FAVOURITES = "favourites"
+        const val START_HISTORY = "history"
+        const val START_KEYPAD = "keypad"
+        val START_PAGES = listOf(
+            START_FAVOURITES to "favourites",
+            START_HISTORY to "history",
+            START_KEYPAD to "dialer"
+        )
 
         /**
          * The delete key's mark: a cross backed into a shoulder, pointing left.
@@ -1427,6 +1744,12 @@ class PhoneApp(
         const val KEY_FAVOURITE_ORDER = "wp81_people_favourite_order"
 
         const val KEYPAD_MARGIN_DP = 16
+
+        /** The pad's right inset, matching the left the panorama gives every section. */
+        const val KEYPAD_RIGHT_DP = 22
+
+        /** The pad's air at either edge of the screen: as little as the keys' own gap. */
+        const val KEYPAD_EDGE_DP = 2
         const val KEY_GAP_DP = 8
         const val FOOT_DP = 62
         const val KEY_FILL_ALPHA = 0.122f

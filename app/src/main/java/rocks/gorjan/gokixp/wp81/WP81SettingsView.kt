@@ -133,6 +133,17 @@ class WP81SettingsView(
     /** Fired when the tiles are set to count their notifications, or only to mark them. */
     var onTileCountsChanged: ((Boolean) -> Unit)? = null
 
+    /** Fired when folders are set to turn their squares over, or to stand still. */
+    var onFolderTurnsChanged: ((Boolean) -> Unit)? = null
+
+    private val folderTurnsRow =
+        SwitchRow("turn apps over on folder tiles") { on -> onFolderTurnsChanged?.invoke(on) }
+
+    /** Seeds the folder switch from what is stored. */
+    fun setFolderTurns(on: Boolean) {
+        folderTurnsRow.set(on)
+    }
+
     /** Fired when the wall is set to a different number of columns. */
     var onColumnsPicked: ((Int) -> Unit)? = null
 
@@ -528,6 +539,13 @@ class WP81SettingsView(
      * row says where things stand and opens the question - see [setDefaultBrowser].
      */
     private val defaultBrowserRow = ActionRow("default browser") { _ -> onDefaultBrowser?.invoke() }
+
+    /** Asks the host for the full colour picker, opened on the accent. */
+    var onCustomAccent: (() -> Unit)? = null
+
+    /** Any accent at all, beyond the twenty swatches. */
+    private val customAccentRow = ActionRow("custom accent color") { _ -> onCustomAccent?.invoke() }
+        .also { it.setDetail("pick any color from the full spectrum") }
 
     /**
      * The way through to the keyboard's settings.
@@ -1019,6 +1037,7 @@ class WP81SettingsView(
         tiles.addView(sectionLabel("accent color"), wide())
         buildAccentGrid()
         tiles.addView(accentGrid, wide())
+        tiles.addView(customAccentRow.view, wide())
 
         // The word the answers share is said once, in the heading: at a share of the width
         // each there is no room to repeat "columns" beside every marker, and a row of one
@@ -1038,6 +1057,11 @@ class WP81SettingsView(
         countsRow.addView(countsOption("numbers", true), share())
         countsRow.addView(countsOption("dots", false), share())
         tiles.addView(countsRow, wide())
+
+        // A folder with more apps than squares turns one over every few seconds. Off, it
+        // shows the first ones in the order they were arranged inside it, and stays put.
+        tiles.addView(sectionLabel("folders"), wide())
+        tiles.addView(folderTurnsRow.view, wide())
 
         // The row opens the list of installed packs; the switch under it decides whether
         // the answer reaches Start as well as the app list.
@@ -1929,6 +1953,12 @@ class WP81SettingsView(
     }
 
     /** Seeds the navigation bar switch. */
+    /** Marks [color] as the accent in use, without anything being picked. */
+    fun showAccent(color: Int) {
+        selectedAccent = color
+        repaintAccentSwatches()
+    }
+
     fun setAccentNavBar(on: Boolean) {
         accentNavBarRow.set(on)
     }
@@ -2288,6 +2318,7 @@ class WP81SettingsView(
         driftRow.repaint()
         hideColorsRow.repaint()
         dimAllRow.repaint()
+        folderTurnsRow.repaint()
         openLinksRow.repaint()
         accentNavBarRow.repaint()
         hideNavBarRow.repaint()
@@ -2306,6 +2337,7 @@ class WP81SettingsView(
         if (engineRows.isNotEmpty()) repaintEngineRows()
         repaintNavOptions()
         defaultBrowserRow.repaint()
+        customAccentRow.repaint()
         keyboardRow.repaint()
         aboutRow.repaint()
         iconPackRow.repaint()

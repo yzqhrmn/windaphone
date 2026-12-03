@@ -449,6 +449,16 @@ class StartScreenView(
         forEachTileView { dress(it) }
     }
 
+    /**
+     * Repaints every tile on this surface from [lookup], an opened folder's band included -
+     * those tiles sit in the wall's grid but are not in [tiles], so a walk over that list
+     * missed them until the folder was closed and opened again.
+     */
+    fun repaintTileColors(lookup: (Tile) -> Int?) {
+        forEachTileView { it.setTileColor(lookup(it.tile)) }
+        bandFolderId?.let { syncBandRules() }
+    }
+
     /** Repaints one tile, without rebuilding the wall around it. */
     fun setTileColor(tileId: String, color: Int?) {
         forEachTileView { if (it.tile.id == tileId) it.setTileColor(color) }
@@ -2968,6 +2978,21 @@ class StartScreenView(
         override fun getOpacity() = android.graphics.PixelFormat.OPAQUE
     }
 
+    /**
+     * Hands the photograph out to every tile again, and places each tile's slice of it.
+     *
+     * For a tile that has just stopped being a block of colour: it is a window again only
+     * once it holds the photograph and knows where it sits under it.
+     */
+    fun reshareStartBackground() {
+        pushBackgroundToTiles()
+        invalidateTiles()
+    }
+
+    private fun invalidateTiles() {
+        forEachTileView { it.invalidate() }
+    }
+
     fun setStartBackground(bitmap: Bitmap?, focusX: Float) {
         startBackground = bitmap
         backgroundFocusX = focusX.coerceIn(0f, 1f)
@@ -3377,6 +3402,11 @@ class StartScreenView(
     }
 
     /** Hands each folder tile the contents its preview is made of. */
+    /** Every folder on this surface back to its first apps. */
+    fun resetFolderPreviews() {
+        forEachTileView { it.resetFolderPreview() }
+    }
+
     fun setFolderPreviews(lookup: (Tile) -> List<FolderPreviewView.Entry>) {
         forEachTileView { it.setFolderPreview(lookup(it.tile)) }
     }

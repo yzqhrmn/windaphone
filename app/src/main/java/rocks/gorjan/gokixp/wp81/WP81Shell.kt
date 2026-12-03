@@ -383,15 +383,16 @@ class WP81Shell(
                 MotionEvent.ACTION_DOWN -> {
                     removeCallbacks(idleHide)
                     if (navBarTucked) {
-                        // The first touch brings the keys back. One that lands on the strip
-                        // they come back to is theirs alone; anywhere else it carries on to
-                        // what it was meant for.
+                        // The first touch brings the keys back - except one on the strip
+                        // where they would land. With the keys away, that strip is the
+                        // bottom of the page: the last rows of a list, the lowest tiles.
+                        // A tap there is for what is under it, so it is left to reach it
+                        // and the keys stay away; a swipe up from the edge still brings
+                        // them, and so does a scroll back up.
                         val onStrip = ev.y >= height - dp(WP81NavBar.HEIGHT_DP)
-                        tuckNavBar(false)
-                        removeCallbacks(idleHide)
-                        if (onStrip) {
-                            swallowingReveal = true
-                            return true
+                        if (!onStrip) {
+                            tuckNavBar(false)
+                            removeCallbacks(idleHide)
                         }
                     }
                 }

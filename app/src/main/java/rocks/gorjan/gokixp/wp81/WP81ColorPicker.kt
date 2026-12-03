@@ -50,6 +50,18 @@ class WP81ColorPicker(
     /** The colour the tile is on now, or null for the accent. */
     private var selected: Int? = null
 
+    /**
+     * Any colour, for when none of the twenty is the one: a spectrum under the swatches,
+     * a block showing what it is set to, and the command that takes it.
+     */
+    private val customLabel = TextView(context)
+    private val spectrum = ColorSpectrumView(context)
+    private val customPreview = View(context)
+    private val customButton = TextView(context)
+
+    /** Who this showing answers to, when it is not the tile's own [onPicked]. */
+    private var oneShot: ((Int?) -> Unit)? = null
+
     init {
         visibility = GONE
         isClickable = true
@@ -64,6 +76,7 @@ class WP81ColorPicker(
         grid.setPadding(dp(18), 0, dp(18), dp(10))
         buildSwatches()
         buildDefaultButton()
+        buildCustom()
 
         val column = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
@@ -71,6 +84,22 @@ class WP81ColorPicker(
             addView(grid, wide())
             // Lined up with the swatches: the grid's own padding plus a swatch's margin.
             addView(defaultButton, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(dp(22), 0, dp(22), dp(10)) })
+            addView(customLabel, wide())
+            addView(spectrum, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { setMargins(dp(22), 0, dp(22), dp(12)) })
+            addView(LinearLayout(context).apply {
+                orientation = LinearLayout.HORIZONTAL
+                gravity = Gravity.CENTER_VERTICAL
+                addView(customPreview, LinearLayout.LayoutParams(dp(56), dp(56)))
+                addView(customButton, LinearLayout.LayoutParams(
+                    0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f
+                ).apply { marginStart = dp(12) })
+            }, LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply { setMargins(dp(22), 0, dp(22), dp(28)) })
@@ -108,6 +137,22 @@ class WP81ColorPicker(
                 setMargins(dp(4), dp(4), dp(4), dp(4))
             })
         }
+    }
+
+    private fun buildCustom() {
+        customLabel.text = "custom"
+        customLabel.textSize = 20f
+        customLabel.typeface = ResourcesCompat.getFont(context, R.font.segoeui_semilight)
+        customLabel.setPadding(dp(22), dp(10), dp(22), dp(10))
+        spectrum.onColorChanged = { c -> customPreview.setBackgroundColor(c) }
+        customButton.text = "use this color"
+        customButton.gravity = Gravity.CENTER
+        customButton.textSize = 17f
+        customButton.typeface = ResourcesCompat.getFont(context, R.font.segoeui_regular)
+        customButton.setPadding(dp(12), dp(16), dp(12), dp(16))
+        customButton.isClickable = true
+        customButton.setOnClickListener { pick(spectrum.color) }
+        TiltEffect.apply(customButton)
     }
 
     private fun buildDefaultButton() {
@@ -148,13 +193,35 @@ class WP81ColorPicker(
     private fun pick(color: Int?) {
         selected = color
         repaintSwatches()
-        onPicked?.invoke(color)
+        val answer = oneShot ?: onPicked
+        oneShot = null
+        answer?.invoke(color)
         dismiss()
     }
 
     /** Opens on [current], so the colour the tile is already wearing is the marked one. */
     fun show(forLabel: String, current: Int?) {
-        heading.text = forLabel.lowercase().ifEmpty { "tile color" }
+        oneShot = null
+        defaultButton.visibility = VISIBLE
+        open(forLabel.lowercase().ifEmpty { "tile color" }, current)
+    }
+
+    /**
+     * Opened for the accent rather than for a tile: the same choices, answered to [onPick]
+     * instead of [onPicked], and without "default" - the accent is the default.
+     */
+    fun showForAccent(current: Int, onPick: (Int) -> Unit) {
+        oneShot = { c -> if (c != null) onPick(c) }
+        defaultButton.visibility = GONE
+        open("accent color", current)
+    }
+
+    private fun open(title: String, current: Int?) {
+        heading.text = title
+        // The spectrum starts on the colour in use, so a small change is a small drag.
+        val start = current ?: palette.accent
+        spectrum.setColor(start)
+        customPreview.setBackgroundColor(start)
         selected = current
         repaintSwatches()
         visibility = VISIBLE
@@ -184,6 +251,11 @@ class WP81ColorPicker(
         palette = p
         setBackgroundColor(p.background)
         heading.setTextColor(p.foreground)
+        customLabel.setTextColor(p.foreground)
+        customButton.setTextColor(p.foreground)
+        customButton.background = android.graphics.drawable.GradientDrawable().apply {
+            setStroke(dp(2), p.foreground)
+        }
         // The default button is drawn in the accent, so a change of accent repaints it.
         repaintSwatches()
     }

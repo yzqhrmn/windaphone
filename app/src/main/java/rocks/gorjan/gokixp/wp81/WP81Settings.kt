@@ -467,6 +467,13 @@ class WP81Settings(private val context: Context) {
      */
     fun getWP81TileCounts(): Boolean = prefs.getBoolean(KEY_WP81_TILE_COUNTS, true)
 
+    /** Whether a folder's tile turns its squares over to show every app inside it. */
+    fun getWP81FolderTurns(): Boolean = prefs.getBoolean(KEY_WP81_FOLDER_TURNS, true)
+
+    fun setWP81FolderTurns(enabled: Boolean) {
+        prefs.edit { putBoolean(KEY_WP81_FOLDER_TURNS, enabled) }
+    }
+
     fun setWP81TileCounts(enabled: Boolean) {
         prefs.edit { putBoolean(KEY_WP81_TILE_COUNTS, enabled) }
     }
@@ -1252,6 +1259,7 @@ class WP81Settings(private val context: Context) {
         const val KEY_WP81_HIDE_SYS_NAV = "wp81_hide_system_nav_bar"
         const val KEY_WP81_ACTION_CENTER = "wp81_action_center"
         const val KEY_WP81_TILE_COUNTS = "wp81_tile_counts"
+        const val KEY_WP81_FOLDER_TURNS = "wp81_folder_turns"
         const val KEY_WP81_COLUMNS = "wp81_columns"
         const val KEY_WP81_HIDDEN_TILES = "wp81_hidden_tiles"
         const val KEY_WP81_ICON_PACK = "wp81_icon_pack"

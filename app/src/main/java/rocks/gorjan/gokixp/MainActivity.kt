@@ -3279,8 +3279,20 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     private fun showPeopleDialog(
         contact: rocks.gorjan.gokixp.wp81.PeopleStore.Contact? = null,
         newContactNumber: String? = null,
-        returnTo: String? = null
+        returnTo: String? = null,
+        search: Boolean = false
     ) {
+        // The book is a section of Phone now: People opened on its own account - the tile,
+        // the app list, a search - is Phone on its contacts. Only an errand (somebody's
+        // card, a new contact) still opens People's own pages, and goes back when done.
+        if (contact == null && newContactNumber == null) {
+            showPhoneDialog()
+            phoneAppInstance?.let { phone ->
+                // After the window has a size, for a freshly opened one.
+                window.decorView.post { phone.showContacts(search) }
+            }
+            return
+        }
         val errand = returnTo != null && (contact != null || newContactNumber != null)
         if (floatingWindowManager.findAndFocusWindow("system.people")) {
             val people = peopleAppInstance
@@ -3290,6 +3302,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             else people?.forgetVisit()
             contact?.let { people?.showProfile(it) }
             newContactNumber?.let { people?.showNewContact(it) }
+            if (search) people?.startSearch()
             return
         }
 
@@ -3340,6 +3353,8 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         if (errand) people.beginVisit { returnFromPeople(returnTo!!, closePeople = true) }
         contact?.let { people.showProfile(it) }
         newContactNumber?.let { people.showNewContact(it) }
+        // After the page has turned in, so the band opens on a laid-out list.
+        if (search) view.post { people.startSearch() }
     }
 
     /**
@@ -3403,6 +3418,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                 showPeopleDialog(contact = person, returnTo = "system.phone")
             },
             onNewContact = { number ->
+                // Never null: an empty number is still a new contact, opened from the strip.
                 showPeopleDialog(newContactNumber = number, returnTo = "system.phone")
             },
             onShowThread = { number -> showMessagingDialog(address = number) }
@@ -7753,6 +7769,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
 
         val palette = rocks.gorjan.gokixp.wp81.WP81Palette.from(themeManager)
         rocks.gorjan.gokixp.wp81.MetroMotion.setSpeed(themeManager.getWP81AnimationSpeed())
+        rocks.gorjan.gokixp.wp81.FolderPreviewView.turnsEnabled = themeManager.getWP81FolderTurns()
 
         val mainBackground = findViewById<RelativeLayout>(R.id.main_background)
         mainBackground?.setBackgroundColor(palette.background)
@@ -7973,16 +7990,17 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             shell.selectedTile()?.let { tile ->
                 themeManager.setWP81TileColor(tile.id, color)
                 wp81TileHost.refreshColors()
-                if (themeManager.getWP81HideTileColors()) {
-                    // Stored, but nothing on screen will change until the switch in
-                    // settings goes back off - and a command that silently does nothing is
-                    // a command the user will assume is broken.
-                    showNotification("Tile color", "Saved \u2013 tile colors are hidden")
-                } else {
+                run {
                     // Repainted in place: rebuilding the wall to change one colour would
                     // drop the selection and replay every tile's entrance.
-                    shell.startScreen.setTileColor(tile.id, color)
-                    shell.folderPage.contents.setTileColor(tile.id, color)
+                    // Every tile, not just this one: the tiles filed in a folder wear the
+                    // folder's colour, so resetting the folder resets them too. And the
+                    // photograph handed out again, so a tile going back to the accent is
+                    // a window onto it at once rather than a block of colour until the
+                    // next scroll places it.
+                    applyWP81TileColors()
+                    shell.startScreen.reshareStartBackground()
+                    shell.folderPage.contents.reshareStartBackground()
                 }
             }
         }
@@ -9185,13 +9203,10 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         val hidden = themeManager.getWP81HideTileColors()
         shell.startScreen.tileColorsHidden = hidden
         shell.folderPage.contents.tileColorsHidden = hidden
-        for (tile in shell.startScreen.tiles()) {
-            shell.startScreen.setTileColor(tile.id, wp81ColorFor(tile))
-        }
+        // Every tile view, the open folder's band included. See repaintTileColors.
+        shell.startScreen.repaintTileColors { tile -> wp81ColorFor(tile) }
         // The folder page is a wall of tiles too, and may be open in front of this one.
-        for (tile in shell.folderPage.contents.tiles()) {
-            shell.folderPage.contents.setTileColor(tile.id, wp81ColorFor(tile))
-        }
+        shell.folderPage.contents.repaintTileColors { tile -> wp81ColorFor(tile) }
     }
 
     /**
@@ -9833,7 +9848,11 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         val pinned = desktopIcons.filter {
             it.packageName == app.packageName && it.parentFolderId == null
         }
-        items.add(rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item("pin to start") { pinWP81Tile(app) })
+        // Offered only while the app has no tile on Start: once it is pinned, the menu says
+        // so by offering to unpin it instead.
+        if (pinned.isEmpty()) {
+            items.add(rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item("pin to start") { pinWP81Tile(app) })
+        }
         if (pinned.isNotEmpty()) {
             items.add(rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item("unpin from start") {
                 removeIcons(pinned.map { it.id }.toSet())
@@ -10484,8 +10503,39 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         // it comes up in a window like every other one. Closing it leaves the user where
         // they were, which is the list they opened it from.
         shell.settingsPage.onAbout = { showWelcomeDialogWP81() }
+        // The full spectrum, answered the same way a swatch is - wallpaper warning and all.
+        shell.settingsPage.onCustomAccent = {
+            shell.colorPicker.showForAccent(themeManager.getWP81Accent()) { color ->
+                shell.settingsPage.showAccent(color)
+                shell.settingsPage.onAccentPicked?.invoke(color)
+            }
+        }
         shell.settingsPage.onAccentPicked = { color ->
-            commitWP81Appearance(color, themeManager.isWP81Dark())
+            // Behind the tiles, the picture is tinted with the accent rather than in place
+            // of it, so the new colour shows and there is nothing to warn about.
+            if (themeManager.getWP81StartBackground() == null ||
+                themeManager.getWP81StartBackgroundMode() == "behind"
+            ) {
+                commitWP81Appearance(color, themeManager.isWP81Dark())
+            } else {
+                // The tiles that wear the accent are windows onto the wallpaper while one is
+                // set, so a new accent would change nothing the user can see. Said first,
+                // and the pick held back until it is agreed to: the swatch goes back to the
+                // accent in use, and only "change" takes the wallpaper off and paints.
+                shell.settingsPage.showAccent(themeManager.getWP81Accent())
+                shell.inputDialog.confirm(
+                    "tile color",
+                    "a wallpaper is showing through the tiles, so they won't take this " +
+                        "color. change the color and remove the wallpaper?",
+                    "change"
+                ) {
+                    themeManager.setWP81StartBackground(null)
+                    applyWP81StartBackground()
+                    refreshWP81BackgroundControls()
+                    shell.settingsPage.showAccent(color)
+                    commitWP81Appearance(color, themeManager.isWP81Dark())
+                }
+            }
         }
         shell.settingsPage.onDarkPicked = { dark ->
             commitWP81Appearance(themeManager.getWP81Accent(), dark)
@@ -10527,6 +10577,17 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         shell.settingsPage.onDimAmountChanged = { amount ->
             themeManager.setWP81DimAmount(amount)
             applyWP81DimAllTiles()
+        }
+        shell.settingsPage.setFolderTurns(themeManager.getWP81FolderTurns())
+        shell.settingsPage.onFolderTurnsChanged = { enabled ->
+            themeManager.setWP81FolderTurns(enabled)
+            rocks.gorjan.gokixp.wp81.FolderPreviewView.turnsEnabled = enabled
+            // Stopped where they are, the squares would be showing whichever apps the last
+            // turn happened to leave there; back to the first ones, in the folder's order.
+            if (!enabled) {
+                shell.startScreen.resetFolderPreviews()
+                shell.folderPage.contents.resetFolderPreviews()
+            }
         }
         shell.settingsPage.onTileCountsChanged = { enabled ->
             themeManager.setWP81TileCounts(enabled)
@@ -11473,6 +11534,13 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         val keep = tiles.map { it.id }.toSet()
         desktopIcons.removeAll { it.parentFolderId == folderId && it.id !in keep }
         saveDesktopIcons()
+        // The folder's tile previews its apps in the order they are arranged inside it, so
+        // a rearrangement shows on the closed folder too.
+        buildWP81FolderPreviews()
+        wp81Shell?.let { shell ->
+            shell.startScreen.setFolderPreviews { tile -> wp81FolderPreviewFor(tile) }
+            shell.folderPage.setFolderPreviews { tile -> wp81FolderPreviewFor(tile) }
+        }
     }
 
     /**

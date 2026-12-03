@@ -211,7 +211,9 @@ class WP81TileHost(
      * seeing the wallpaper is the entire point of the switch. See TileView.onDraw.
      */
     fun colorFor(tile: Tile): Int? {
-        if (tileColorsHidden) return null
+        // A tile the user painted keeps its colour even with the wallpaper showing through
+        // the rest: it is the one solid block among the windows, which is what makes it
+        // stand out. Only the tiles left to the accent become windows onto the picture.
         tileColors[tile.id]?.let { return it }
         // Failing one of its own, a tile filed in a folder wears the folder's: a folder is
         // one thing on the wall and opens into one band, and a row of tiles inside it in

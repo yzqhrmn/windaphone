@@ -160,6 +160,11 @@ class PeopleApp(
      */
     private fun searchContacts() = contactsPage.beginSearch()
 
+    /** Opened from Phone to look somebody up: the book, with its search band open. */
+    fun startSearch() {
+        if (::contactsPage.isInitialized && overlays.isEmpty()) contactsPage.beginSearch()
+    }
+
     /**
      * The shell's search key, while the book itself is what is on screen.
      *
@@ -959,7 +964,8 @@ class PeopleApp(
      * and a text from one are both a person waiting to be written down, and the page that
      * writes one is here.
      */
-    fun showNewContact(number: String?) = showEditor(null, prefillNumber = number)
+    fun showNewContact(number: String?) =
+        showEditor(null, prefillNumber = number?.takeIf { it.isNotBlank() })
 
     /** The gallery's answer, on its way back to whichever editor asked for it. */
     fun onPhotoPicked(uri: Uri?) {

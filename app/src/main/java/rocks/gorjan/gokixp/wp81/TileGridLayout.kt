@@ -460,9 +460,11 @@ class TileGridLayout @JvmOverloads constructor(
         while (i < n) {
             val isMini = spanW[i] > 0 && tileSizeOf(getChildAt(i)).mini
             if (!isMini) { i++; continue }
-            // The run of minis from here, nine at most to a block.
+            // The run of minis from here, three at most to a block: one row of a 2x1. A
+            // longer run is several of these side by side, so a folder of minis runs across
+            // the whole width of the wall instead of stacking into one 2x2 corner of it.
             var end = i
-            while (end + 1 < n && end + 1 - i < 9 && spanW[end + 1] > 0 &&
+            while (end + 1 < n && end + 1 - i < MINIS_PER_BLOCK && spanW[end + 1] > 0 &&
                 tileSizeOf(getChildAt(end + 1)).mini) end++
             val count = end - i + 1
             spanW[i] = 2.coerceAtMost(columns)
@@ -766,6 +768,9 @@ class TileGridLayout @JvmOverloads constructor(
         }
 
         const val COLUMNS = 4
+
+        /** Minis to a block: one row of three across a 2x1. See [pack]. */
+        private const val MINIS_PER_BLOCK = 3
 
         /**
          * Air down each side of the wall.

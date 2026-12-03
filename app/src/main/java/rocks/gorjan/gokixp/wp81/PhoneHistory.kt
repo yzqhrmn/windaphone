@@ -47,7 +47,13 @@ object PhoneHistory {
          * Whoever owns the number: somebody in the book, or somebody a directory knows.
          * Null for a number that is nobody yet, which is the one a row offers to save.
          */
-        val contact: PeopleStore.Contact?
+        val contact: PeopleStore.Contact?,
+        /**
+         * Every call folded into this row, newest first: its row in the log, when, and how
+         * long. One for most rows. What the row lists its times and lengths from, and what
+         * deleting the row takes out of the log.
+         */
+        val calls: List<Moment> = emptyList()
     ) {
         /** What to put on the row: their name if the phone knows it, the number if not. */
         val title: String get() = name.ifBlank { number }
@@ -135,7 +141,11 @@ object PhoneHistory {
     /** What a read came back with, and whether it came back at all. */
     data class Result(val entries: List<Entry>, val failed: Boolean)
 
+    /** One call inside a folded row. */
+    data class Moment(val id: Long, val at: Long, val seconds: Long)
+
     private data class Call(
+        val id: Long = 0L,
         val number: String,
         val name: String,
         val direction: Direction,
@@ -162,7 +172,8 @@ object PhoneHistory {
                 CallLog.Calls.CACHED_NAME,
                 CallLog.Calls.TYPE,
                 CallLog.Calls.DATE,
-                CallLog.Calls.DURATION
+                CallLog.Calls.DURATION,
+                CallLog.Calls._ID
             ),
             null,
             null,
@@ -174,6 +185,7 @@ object PhoneHistory {
                 if (number.isEmpty() || number == "-1" || number == "-2") continue
                 calls.add(
                     Call(
+                        id = cursor.getLong(5),
                         number = number,
                         name = cursor.getString(1)?.trim().orEmpty(),
                         direction = when (cursor.getInt(2)) {
@@ -278,7 +290,10 @@ object PhoneHistory {
                 PeopleStore.normalise(context, call.number) &&
                 last.direction == call.direction
             ) {
-                entries[entries.size - 1] = last.copy(count = last.count + 1)
+                entries[entries.size - 1] = last.copy(
+                    count = last.count + 1,
+                    calls = last.calls + Moment(call.id, call.at, call.seconds)
+                )
                 continue
             }
             entries.add(
@@ -289,7 +304,8 @@ object PhoneHistory {
                     at = call.at,
                     count = 1,
                     seconds = call.seconds,
-                    contact = call.contact
+                    contact = call.contact,
+                    calls = listOf(Moment(call.id, call.at, call.seconds))
                 )
             )
         }
@@ -406,6 +422,25 @@ object PhoneHistory {
             context.applicationContext.contentResolver.unregisterContentObserver(observer)
         } catch (e: Exception) {
             Log.d(TAG, "The call log watch was already gone", e)
+        }
+    }
+
+    /** Takes these calls out of the log - one row of the history, held and deleted. */
+    fun delete(context: Context, ids: List<Long>, onDone: () -> Unit) {
+        val app = context.applicationContext
+        executor.execute {
+            try {
+                if (ids.isNotEmpty()) {
+                    app.contentResolver.delete(
+                        CallLog.Calls.CONTENT_URI,
+                        "${CallLog.Calls._ID} IN (${ids.joinToString(",") { "?" }})",
+                        ids.map { it.toString() }.toTypedArray()
+                    )
+                }
+            } catch (e: Exception) {
+                Log.w(TAG, "Could not delete calls from the log", e)
+            }
+            main.post { onDone() }
         }
     }
 

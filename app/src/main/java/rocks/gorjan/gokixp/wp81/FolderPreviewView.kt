@@ -179,6 +179,9 @@ class FolderPreviewView(
      * the contents themselves change - re-seeding it every couple of seconds would leave
      * the same apps on show forever.
      */
+    /** Puts the first apps back in the squares, in the folder's own order. */
+    fun reset() = seed()
+
     fun setEntries(newEntries: List<Entry>) {
         val sameApps = newEntries.size == entries.size &&
             newEntries.indices.all { newEntries[it].id == entries[it].id }
@@ -254,7 +257,7 @@ class FolderPreviewView(
      * flickering between the same two apps.
      */
     private fun rotateOne() {
-        if (paused || contentsHidden || !isShown) return
+        if (!turnsEnabled || paused || contentsHidden || !isShown) return
         if (shown.isEmpty() || entries.size <= shown.size) return
 
         val slot = nextSlot % shown.size
@@ -520,6 +523,14 @@ class FolderPreviewView(
 
         /** How long a mini tile rests before another app takes its place. */
         private const val ROTATE_MS = 6_000L
+
+        /**
+         * Whether the squares turn over at all. One answer for every folder, set from the
+         * settings switch: off, each folder shows its first apps, in the order they were
+         * arranged inside it, and stays put.
+         */
+        @JvmStatic
+        var turnsEnabled = true
 
         /** And how long the slide itself takes. */
         private const val SLIDE_MS = 460L

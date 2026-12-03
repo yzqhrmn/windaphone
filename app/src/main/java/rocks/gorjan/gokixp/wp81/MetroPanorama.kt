@@ -529,6 +529,15 @@ class MetroPanorama(
      */
     private inner class HeaderStrip(context: Context) : FrameLayout(context) {
 
+        // The names turn the pages too. A sideways drag across them is handed to the pages'
+        // own drag, so it moves, flings and settles exactly as a drag across the pages does;
+        // a tap that never goes sideways still reaches the name and goes to its section.
+        override fun onInterceptTouchEvent(ev: MotionEvent): Boolean =
+            pageHost.onInterceptTouchEvent(ev)
+
+        @SuppressLint("ClickableViewAccessibility")
+        override fun onTouchEvent(event: MotionEvent): Boolean = pageHost.onTouchEvent(event)
+
         override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
             val child = getChildAt(0)
             if (child == null) {

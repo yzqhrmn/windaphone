@@ -1664,6 +1664,11 @@ class TileView(
     val folderPreviewEntries: List<FolderPreviewView.Entry>
         get() = folderPreview?.contents.orEmpty()
 
+    /** Back to the folder's first apps, as after turning the squares off. */
+    fun resetFolderPreview() {
+        folderPreview?.reset()
+    }
+
     fun setFolderPreview(entries: List<FolderPreviewView.Entry>) {
         val show = entries.isNotEmpty()
         // Nothing to show and nothing built to show it in, which is every tile that is
