@@ -459,6 +459,9 @@ class KeyView(
                 heldLetter?.takeIf { it !== this }?.typeEarly()
                 heldLetter = if (key.action == null) this else null
                 typedEarly = false
+                pressedX = event.x
+                pressedY = event.y
+                pressedAbove = overhang > 0f && event.y < inset + overhang
                 light(true)
                 longPressFired = false
                 repeatCount = 0
@@ -875,6 +878,18 @@ class KeyView(
             field = value
             invalidate()
         }
+
+    /**
+     * Whether the press now ending came down in [overhang] - over the row above, not on the
+     * space bar's own face - and where, in this view's coordinates. See
+     * WP81KeyboardService.space.
+     */
+    var pressedAbove = false
+        private set
+    var pressedX = 0f
+        private set
+    var pressedY = 0f
+        private set
 
     /** The top of the painted key, which is not the top of the view. */
     private val faceTop get() = inset + overhang

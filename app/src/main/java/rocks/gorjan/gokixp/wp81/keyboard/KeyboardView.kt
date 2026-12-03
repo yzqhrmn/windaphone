@@ -756,6 +756,22 @@ class KeyboardView(
      * to catch the thumbs that aim low - and Android hands a touch to the topmost of them,
      * which is the later of the two.
      */
+    /**
+     * The letter under a press that the space bar took because it landed in the space bar's
+     * reach over the row above. [x] and [y] are in [space]'s own coordinates. Null when
+     * there is no letter key there.
+     */
+    fun letterUnder(space: KeyView, x: Float, y: Float): KeyView? {
+        val px = space.left + x
+        val py = space.top + y
+        for (i in keys.indices.reversed()) {
+            val view = keys[i]
+            if (view === space || view.visibility != VISIBLE || view.key.action != null) continue
+            if (px >= view.left && px < view.right && py >= view.top && py < view.bottom) return view
+        }
+        return null
+    }
+
     private fun keyAt(x: Float, y: Float): KeyView? {
         for (i in keys.indices.reversed()) {
             val view = keys[i]

@@ -1284,7 +1284,7 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
         val key = view.key
         when (key.action) {
             null -> commitLetter(view)
-            Action.SPACE -> space()
+            Action.SPACE -> if (!letterInsteadOfSpace(view)) space()
             Action.BACKSPACE -> backspace()
             Action.ENTER -> enter()
             Action.SHIFT -> tapShift()
@@ -2160,6 +2160,28 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
      * deletes into the result; putting the two spaces back instead belongs with the rest of
      * the undo behaviour, once there is something tracking what the keyboard changed.
      */
+    /**
+     * A press the space bar caught in its reach over the row above, made straight after a
+     * space, is the letter it landed on.
+     *
+     * The reach is there for thumbs that aim at the space bar and land short, which happens
+     * at the *end* of a word. Straight after a space nobody is reaching for another one: they
+     * are starting the next word, and `n`, `b` or `m` is what they pressed. Taken as a space it
+     * was worse than a lost letter - two spaces in a row is the full-stop shortcut, so
+     * "qardaş necəsən" came out as "qardaş. ecəsən".
+     */
+    private fun letterInsteadOfSpace(view: KeyView): Boolean {
+        if (!view.pressedAbove || composer.isComposing) return false
+        if (SystemClock.uptimeMillis() - lastSpace >= DOUBLE_SPACE_MS) {
+            // Not straight after a space by the clock; ask the field, which knows for sure.
+            val before = ask { currentInputConnection?.getTextBeforeCursor(1, 0) }?.toString()
+            if (before != " ") return false
+        }
+        val letter = keyboard?.letterUnder(view, view.pressedX, view.pressedY) ?: return false
+        commitLetter(letter)
+        return true
+    }
+
     private fun space() {
         phantomSpace = false
         val now = SystemClock.uptimeMillis()
