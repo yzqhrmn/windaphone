@@ -193,6 +193,17 @@ class MetroPanorama(
     }
 
     /**
+     * Renames one section's title in place - for a count beside it, such as the calls
+     * missed since the history was last looked at. The name the strip was built with is
+     * kept, so a rebuild of the strip shows the plain name again.
+     */
+    fun setPageTitle(index: Int, text: CharSequence) {
+        val label = titleLabels.getOrNull(index) ?: return
+        label.text = text
+        headerRow.requestLayout()
+    }
+
+    /**
      * Takes every section out, so a program can lay them again.
      *
      * Most panoramas settle their sections once, when the program opens, and never touch
@@ -686,4 +697,45 @@ class MetroPanorama(
         /** How much more sideways than vertical a drag must be before it counts as paging. */
         const val DIRECTION_BIAS = 1.1f
     }
+}
+
+/**
+ * A section with its own strip at its foot, for a panorama whose sections each have one.
+ *
+ * The strip is part of the page, so it slides in and out with the section as the panorama
+ * is swiped, rather than popping up once the swipe has settled. It reaches back over the
+ * inset the panorama gives every section on the left ([insetPx]), so it still runs the
+ * full width of the screen.
+ *
+ * Hidden outright once a full page away: sections are laid side by side with no gap, and
+ * the one next door - the strip especially, at full width - would otherwise show at the
+ * edge, where the panorama lets neighbours peek.
+ *
+ * [roomForBar] keeps the content clear of the strip, so the last row can be scrolled out
+ * from behind it. A page that pads its own list for that passes false.
+ */
+fun barredPage(
+    context: android.content.Context,
+    content: View,
+    bar: MetroAppBar,
+    insetPx: Int,
+    roomForBar: Boolean = true
+): View {
+    val page = object : FrameLayout(context) {
+        override fun setTranslationX(translationX: Float) {
+            super.setTranslationX(translationX)
+            val step = (parent as? View)?.width ?: 0
+            alpha = if (step > 0 && kotlin.math.abs(translationX) >= step * 0.97f) 0f else 1f
+        }
+    }
+    page.clipChildren = false
+    val barHeight = (MetroAppBar.HEIGHT_DP * context.resources.displayMetrics.density).toInt()
+    page.addView(content, FrameLayout.LayoutParams(
+        FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT
+    ).apply { if (roomForBar) bottomMargin = barHeight })
+    page.addView(bar, FrameLayout.LayoutParams(
+        FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.WRAP_CONTENT,
+        android.view.Gravity.BOTTOM
+    ).apply { marginStart = -insetPx })
+    return page
 }

@@ -16,6 +16,7 @@ import rocks.gorjan.gokixp.wp81.BatteryStore
 import rocks.gorjan.gokixp.wp81.Haptics
 import rocks.gorjan.gokixp.wp81.MetroAppBar
 import rocks.gorjan.gokixp.wp81.MetroPanorama
+import rocks.gorjan.gokixp.wp81.barredPage
 import rocks.gorjan.gokixp.wp81.TiltEffect
 import rocks.gorjan.gokixp.wp81.WP81Palette
 import rocks.gorjan.gokixp.wp81.WP81Program
@@ -81,19 +82,17 @@ class BatteryApp(
         chargeColumn = sectionColumn()
         usageColumn = sectionColumn()
 
-        panorama.addPage("charge", scroller(chargeColumn))
-        panorama.addPage("usage", scroller(usageColumn))
-
-        column.addView(panorama, LinearLayout.LayoutParams(MATCH, 0, 1f))
-        root.addView(column, FrameLayout.LayoutParams(MATCH, MATCH))
-
-        repeat(PAGE_COUNT) { page ->
+        repeat(PAGE_COUNT) {
             val bar = MetroAppBar(context, palette)
             bar.addCommand(REFRESH_ICON) { bind(force = true) }
             bars.add(bar)
-            root.addView(bar, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM))
         }
-        column.setPadding(0, 0, 0, dp(MetroAppBar.HEIGHT_DP))
+        // Each section carries its own strip, which slides with it. See barredPage.
+        panorama.addPage("charge", barredPage(context, scroller(chargeColumn), bars[0], dp(PAGE_MARGIN_DP)))
+        panorama.addPage("usage", barredPage(context, scroller(usageColumn), bars[1], dp(PAGE_MARGIN_DP)))
+
+        column.addView(panorama, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        root.addView(column, FrameLayout.LayoutParams(MATCH, MATCH))
         panorama.onPageSettled = { index -> showBarFor(index) }
         showBarFor(PAGE_CHARGE)
 
@@ -138,7 +137,7 @@ class BatteryApp(
 
     private fun showBarFor(page: Int) {
         for ((index, bar) in bars.withIndex()) {
-            bar.visibility = if (index == page) View.VISIBLE else View.GONE
+            if (index != page) bar.closeMenu()
         }
     }
 

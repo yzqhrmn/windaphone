@@ -20,6 +20,8 @@ It is the sibling of [Windows Launcher](https://github.com/jovanovski/windowslau
 - A colour per tile or one accent for all of them, folders made by holding one tile over another, and a hidden set for the tiles you want off the wall but not off the phone.
 - Third-party apps get a flat white glyph where they ship a themed (monochrome) icon or a notification silhouette, and their own artwork where they don't - which is what a real WP8.1 Start screen looked like.
 - Swipe sideways across the News tile for the next story; the tile turns all the way over to show it, however short the swipe.
+- Unpinning, hiding, taking a tile out of a folder or moving one puts up a band you can tap to undo it.
+- Folder tiles can show a denser 3x3 grid of smaller squares instead of the default one.
 - Tiles turnstile off the screen when an app opens and swing back when you return, hinged on the left edge, the tapped tile going last.
 
 ### Getting around
@@ -28,13 +30,15 @@ It is the sibling of [Windows Launcher](https://github.com/jovanovski/windowslau
 - Swipe down at the top of Start pulls the notification shade down; push up at the bottom to land in app search.
 
 ### Look
-- Twenty accent colours and the dark/light background, both live settings.
+- Twenty accent colours, or any colour from the spectrum picker, and the dark/light background, all live settings.
+- Settings has its own search: press the search key in settings and type to jump to a row.
+- Command strips belong to their page in Phone, Alarms, Weather, Battery and Files, sliding in and out with it.
 - A photo behind the tiles: 32 Lumia wallpapers are bundled, or pick your own, with optional blur and a slow drift that follows how the phone is being held.
 - An animation speed slider for the page turns and the turnstile, from slow and deliberate to brisk.
 
 ### Apps, all written from scratch on the shell's own furniture
 - **People** - the address book: everybody, their cards, and the editor that writes one. Read from and written back to the phone's own contacts, so nothing lives only inside the launcher.
-- **Phone** - favourites, the call history and the keypad. Make it the phone's default dialler and it gets the in-call screen too - over the lock screen, with hold, audio routing and "can't talk now" replies - and reports its own missed calls.
+- **Phone** - favourites, dialer, history and contacts as one panorama; a contact's card opens inside Phone. The dialer finds contacts by the letters on the keys, holding 1-9 speed-dials, and "history" shows a red count of missed calls until you look. History can be narrowed to missed, incoming or outgoing calls. Make it the phone's default dialler and it gets the in-call screen too - over the lock screen, with hold, audio routing and "can't talk now" replies - and reports its own missed calls.
 - **Messaging** - the text conversations, drawn as the two columns of bubbles the phone had. Make it the default messaging app and every text on the device is delivered, written down and announced here.
 - **Music** - Zune, laid out as the six-section panorama the phone had. Plays whatever MediaStore knows about, keeps playlists, and shows up as a browsable source in Android Auto.
 - **Internet Explorer** - the phone's browser: the page gets the whole screen and everything else is on one dark strip at the bottom. Tabs restored between sessions, favourites, downloads, history. Can be made the phone's default browser so links open here.
@@ -55,6 +59,7 @@ A full Windows Phone keyboard, and an input method for the whole phone rather th
 - Dictation that never leaves the phone, via Vosk: about 40 MB of model fetched on demand (Swedish is 303 MB and says so first), for the twelve languages Vosk publishes a small model for. Everything else falls back to the phone's own recogniser.
 - A raised keyboard gets a strip along its top: the globe on the left changes language, the microphone and a hide key sit on the right.
 - The cursor joystick sits on the left, by &123, or on the right, between "." and enter. The letters can be set lighter or bolder.
+- Remembers the language you last used in each app.
 - Undo, up to 30 steps back through what was typed, pasted or corrected.
 - The ">" at the end of the suggestion bar opens a row of tools - undo, clipboard, emoji, resize, settings, voice. Hold one and drag it to reorder the row.
 - Hold a suggestion to teach the keyboard: drop it on the book to add it to the dictionary, or on the bin to make it forget the word. A dictionary page in the keyboard's settings lists, searches and edits the words you added.

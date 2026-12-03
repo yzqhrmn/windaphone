@@ -116,7 +116,15 @@ class MetroFilesApp(
     private lateinit var photosColumn: LinearLayout
     private lateinit var photosScroller: ScrollView
 
-    private lateinit var barSlot: FrameLayout
+    /**
+     * Each section's own place for a strip, at the foot of the section itself, so the strip
+     * slides in and out with it as the panorama is swiped. See [pageWithSlot].
+     */
+    private val barSlots = mutableListOf<FrameLayout>()
+    private val slotContents = mutableListOf<View>()
+
+    /** The slot of the section on screen. */
+    private val barSlot: FrameLayout get() = barSlots[page]
     private lateinit var viewer: PhotoViewer
     private lateinit var dialog: WP81InputDialog
 
@@ -214,6 +222,8 @@ class MetroFilesApp(
 
     fun createView(): View {
         root = FrameLayout(context).apply { setBackgroundColor(palette.background) }
+        barSlots.clear()
+        slotContents.clear()
 
         panorama = MetroPanorama(context, palette).apply {
             // The app's left margin, section names and all, which is why the pages below
@@ -227,19 +237,24 @@ class MetroFilesApp(
         // fraction of the screen while the sections go by underneath, and that drift is
         // what says the app is one wide surface rather than three screens being swapped.
         panorama.setTitle("files & photos")
-        panorama.addPage("recents", buildRecentsPage())
-        panorama.addPage("photos", buildPhotosPage())
-        panorama.addPage("browse", buildBrowsePage())
+        panorama.addPage("recents", pageWithSlot(buildRecentsPage()))
+        panorama.addPage("photos", pageWithSlot(buildPhotosPage()))
+        panorama.addPage("browse", pageWithSlot(buildBrowsePage()))
         // The strip belongs to whichever page is under it, and what each section can
         // offer differs - so it is put up again as the panorama settles.
         panorama.onPageSettled = { at ->
             val moved = at != page
-            page = at
             // Select mode belongs to the listing it was started in, and swiping off that
             // listing is leaving it: a strip of commands about a selection no longer on
             // screen is a strip that gets used by mistake. The marks come off the page the
             // selection was made on, because that is the one still wearing them.
-            if (moved && selecting) endSelecting(refresh = false)
+            if (moved && selecting) {
+                // Ended on the section it was started in, so that section's strip goes
+                // back to its ordinary commands too.
+                endSelecting(refresh = false)
+                installBar()
+            }
+            page = at
             // Nothing else is rebuilt. Arriving on a section is not a reason to draw its
             // list again - it has been on screen throughout the swipe - and rebuilding it
             // would throw away where the reader had scrolled to on their way out of it.
@@ -251,8 +266,15 @@ class MetroFilesApp(
 
         // The strip is swapped rather than edited: browsing and selecting have different
         // commands on them, and MetroAppBar is built to be filled once and left alone.
-        barSlot = FrameLayout(context)
-        root.addView(barSlot, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM))
+        // Every section gets its strip now, not only the one on screen, so the neighbour
+        // pulled in by a swipe arrives wearing its own.
+        val showing = page
+        for (i in barSlots.indices) {
+            page = i
+            installBar()
+        }
+        page = showing
+        installBar()
 
         // Over the pages and their strip, and under the prompt below: a picture being
         // looked at covers the app, and the prompt asking whether to delete it covers the
@@ -1771,6 +1793,40 @@ class MetroFilesApp(
 
     // -------------------------------------------------------------------------- the strip
 
+    /**
+     * A section with a slot for its strip at its foot. Hidden outright once a full page
+     * away, so the neighbour's strip does not show at the edge where the panorama lets
+     * sections peek.
+     */
+    private fun pageWithSlot(content: View): View {
+        val holder = object : FrameLayout(context) {
+            override fun setTranslationX(translationX: Float) {
+                super.setTranslationX(translationX)
+                val step = (parent as? View)?.width ?: 0
+                alpha = if (step > 0 && kotlin.math.abs(translationX) >= step * 0.97f) 0f else 1f
+            }
+        }
+        holder.clipChildren = false
+        holder.addView(content, FrameLayout.LayoutParams(MATCH, MATCH))
+        val slot = FrameLayout(context)
+        holder.addView(slot, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM).apply {
+            marginStart = -dp(PAGE_MARGIN_DP)
+        })
+        barSlots.add(slot)
+        slotContents.add(content)
+        return holder
+    }
+
+    private fun setRoomForBar(index: Int, room: Boolean) {
+        val content = slotContents.getOrNull(index) ?: return
+        val lp = content.layoutParams as FrameLayout.LayoutParams
+        val want = if (room) dp(MetroAppBar.HEIGHT_DP) else 0
+        if (lp.bottomMargin != want) {
+            lp.bottomMargin = want
+            content.layoutParams = lp
+        }
+    }
+
     private fun installBar() {
         barSlot.removeAllViews()
         shownBar = null
@@ -1783,12 +1839,12 @@ class MetroFilesApp(
         // a black band with nothing on it. The padding is the panorama's because it is
         // what holds the pages.
         if (!selecting && page == PAGE_BROWSE && current == null) {
-            panorama.setPadding(dp(PAGE_MARGIN_DP), 0, 0, 0)
+            setRoomForBar(page, false)
             return
         }
         // The list stops above the strip rather than running under it, so the last file is
         // reachable instead of sitting behind a button.
-        panorama.setPadding(dp(PAGE_MARGIN_DP), 0, 0, dp(MetroAppBar.HEIGHT_DP))
+        setRoomForBar(page, true)
 
         val bar = MetroAppBar(context, palette)
         if (selecting) fillSelectBar(bar) else fillBrowseBar(bar)

@@ -116,7 +116,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * This one belongs to the windows that Metro programs run in, which is why it outlived
      * the desktop that introduced it. Handed to each window in showXDialog.
      */
-    private lateinit var contextMenu: ContextMenuView
+    internal lateinit var contextMenu: ContextMenuView
     var isStartMenuVisible = false
 
     // Back gesture tracking
@@ -153,8 +153,8 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     private var isContextMenuVisible = false
     /** Whether the shell has been put up in this activity. See [initializeTheme]. */
     private var shellApplied = false
-    private val desktopIcons = mutableListOf<DesktopIcon>()
-    private lateinit var floatingWindowManager: FloatingWindowManager
+    internal val desktopIcons = mutableListOf<DesktopIcon>()
+    internal lateinit var floatingWindowManager: FloatingWindowManager
     /**
      * The icons a package is shown with. Holds the picked-icon map and the bitmap cache.
      *
@@ -213,7 +213,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     private val AUDIO_PERMISSION_REQUEST_CODE = 200
 
     // Image picker launcher for wallpaper selection
-    private val imagePickerLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
+    internal val imagePickerLauncher = registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
         uri?.let { selectedUri ->
             // What the pick was *for* is recorded in SharedPreferences rather than held in
             // a lambda. The system picker is another activity, and this one can be
@@ -248,7 +248,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
 
 
     /** Set by whichever settings surface is open, so it can be told the answer. */
-    private var refreshDefaultBrowser: (() -> Unit)? = null
+    internal var refreshDefaultBrowser: (() -> Unit)? = null
 
     private fun refreshDefaultBrowserUi() {
         refreshDefaultBrowser?.invoke()
@@ -263,7 +263,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * belongs to the device and outlives every instance of this activity, so a helper that
      * only knew about accounts it had seen sign in would be signed out on every launch.
      */
-    private val googleDrive by lazy { GoogleDriveHelper(this) }
+    internal val googleDrive by lazy { GoogleDriveHelper(this) }
 
     /**
      * Where the user chose to put a backup file.
@@ -274,7 +274,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * that failed loudly. Reading the preferences at the moment of writing costs a few
      * milliseconds and cannot go stale.
      */
-    private val backupExportLauncher =
+    internal val backupExportLauncher =
         registerForActivityResult(CreateDocument(BACKUP_MIME)) { uri: Uri? ->
             val target = uri ?: return@registerForActivityResult
             Thread {
@@ -300,7 +300,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         }
 
     /** Where the user chose to save Start's look. Snapshotted at write time, as above. */
-    private val startStyleExportLauncher =
+    internal val startStyleExportLauncher =
         registerForActivityResult(CreateDocument(BACKUP_MIME)) { uri: Uri? ->
             val target = uri ?: return@registerForActivityResult
             // Saved first so the file holds the tiles as they are on screen right now.
@@ -326,7 +326,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         }
 
     /** A Start style file the user picked, read and then confirmed before it is applied. */
-    private val startStyleImportLauncher =
+    internal val startStyleImportLauncher =
         registerForActivityResult(ActivityResultContracts.OpenDocument()) { uri: Uri? ->
             val source = uri ?: return@registerForActivityResult
             Thread {
@@ -458,7 +458,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * routing two apps' pictures through one callback is how a note ends up with somebody's
      * face in it.
      */
-    private val peoplePhotoPickerLauncher =
+    internal val peoplePhotoPickerLauncher =
         registerForActivityResult(ActivityResultContracts.GetContent()) { uri: Uri? ->
             peopleAppInstance?.onPhotoPicked(uri)
         }
@@ -513,7 +513,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * past. The system puts its own dialog in front of the request, which is the consent
      * that matters; this only decides when the question gets asked.
      */
-    private fun requestDialerRole() {
+    internal fun requestDialerRole() {
         val roles = getSystemService(android.app.role.RoleManager::class.java)
         if (roles == null || !roles.isRoleAvailable(android.app.role.RoleManager.ROLE_DIALER)) {
             showNotification("Phone", "This device has no phone app to be")
@@ -558,7 +558,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * messages, which this app does not do - see MmsDeliverReceiver. The system's own
      * dialog is the consent that matters; this only decides when it gets asked.
      */
-    private fun requestSmsRole() {
+    internal fun requestSmsRole() {
         val roles = getSystemService(android.app.role.RoleManager::class.java)
         if (roles == null || !roles.isRoleAvailable(android.app.role.RoleManager.ROLE_SMS)) {
             showNotification("Messaging", "This device has no messaging app to be")
@@ -682,12 +682,12 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
 
         /** What the in-flight system image pick is for; see imagePickerLauncher. */
         private const val KEY_PENDING_IMAGE_PICK = "pending_image_pick"
-        private const val PICK_TARGET_WP81_BACKGROUND = "wp81_background"
+        internal const val PICK_TARGET_WP81_BACKGROUND = "wp81_background"
         private const val PICK_TARGET_WP81_ICON_PREFIX = "wp81_icon:"
 
         /** What the in-flight Google sign-in is for; see driveSignInLauncher. */
         private const val KEY_PENDING_DRIVE_ACTION = "pending_drive_action"
-        private const val DRIVE_ACTION_BACKUP = "backup"
+        internal const val DRIVE_ACTION_BACKUP = "backup"
         private const val DRIVE_ACTION_RESTORE = "restore"
 
         /**
@@ -700,7 +700,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
          * on, and leaving it on with no account behind it would quietly promise a daily
          * backup this phone cannot make - so that one goes back off. See [setAutoBackup].
          */
-        private const val DRIVE_ACTION_AUTO_BACKUP = "auto_backup"
+        internal const val DRIVE_ACTION_AUTO_BACKUP = "auto_backup"
 
         /**
          * That a restore has just happened, for the launcher it restarts to announce.
@@ -710,10 +710,10 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
          * left in the preferences the restart is about to read, and said on the way back
          * up. Cleared as it is read; see [announceRestoreIfJustDone].
          */
-        private const val KEY_RESTORE_ANNOUNCE = "wp81_restore_announce"
+        internal const val KEY_RESTORE_ANNOUNCE = "wp81_restore_announce"
 
         /** What a settings backup is, to the picker that saves one and the one that opens it. */
-        private const val BACKUP_MIME = "application/json"
+        internal const val BACKUP_MIME = "application/json"
 
         /**
          * How large the flat swatch behind this launcher is. See [matchDeviceWallToTheme].
@@ -735,6 +735,8 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
 
         /** How long an in-app notification stays on screen. */
         private const val NOTIFICATION_DURATION_MS = 7000L
+        private const val UNDO_DURATION_MS = 5000L
+        private const val UNDO_CHECK_DELAY_MS = 600L
 
         /** A band that holds until it is tapped or flicked away. See [showNotification]. */
         private const val STICKY_NOTIFICATION = 0L
@@ -831,7 +833,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         private const val KEY_UPDATE_ANNOUNCED_VERSION = "update_announced_version"
         private const val KEY_UPDATE_ANNOUNCED_AT = "update_announced_at"
         private const val KEY_LAST_GOOGLE_DRIVE_SYNC = "last_google_drive_sync"
-        private const val KEY_OPEN_URLS_IN_IE = "open_urls_in_ie"
+        internal const val KEY_OPEN_URLS_IN_IE = "open_urls_in_ie"
 
         /**
          * The last app the launcher sent the user to, for back-back on Start.
@@ -930,7 +932,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
          * what it can now do. Which of them was granted is a question each app asks the
          * system directly, at the moment it matters.
          */
-        private const val PEOPLE_PERMISSION_REQUEST_CODE = 1007
+        internal const val PEOPLE_PERMISSION_REQUEST_CODE = 1007
 
         /**
          * Cortana asking to use the microphone, so she can name what is playing.
@@ -1861,7 +1863,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     
 
 
-    private fun isOpenUrlsInIeEnabled(): Boolean {
+    internal fun isOpenUrlsInIeEnabled(): Boolean {
         val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
         return prefs.getBoolean(KEY_OPEN_URLS_IN_IE, false) // Default to the system default browser
     }
@@ -3253,247 +3255,11 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         }
     }
 
-    private var peopleAppInstance: rocks.gorjan.gokixp.apps.people.PeopleApp? = null
-    private var phoneAppInstance: rocks.gorjan.gokixp.apps.phone.PhoneApp? = null
-    private var messagingAppInstance:
+    internal var peopleAppInstance: rocks.gorjan.gokixp.apps.people.PeopleApp? = null
+    internal var phoneAppInstance: rocks.gorjan.gokixp.apps.phone.PhoneApp? = null
+    internal var messagingAppInstance:
         rocks.gorjan.gokixp.apps.messaging.MessagingApp? = null
 
-    /**
-     * Opens People - the phone's address book.
-     *
-     * Full-screen and chromeless like Zune and News, and one window only: there is one
-     * address book, and a second copy of this open somewhere else would be a second view
-     * of it that disagrees with the first the moment either one saves anything.
-     *
-     * The permission is not demanded here. The app opens either way and says what it is
-     * missing and offers to ask for it, which is the only honest order to do this in.
-     *
-     * [contact] opens straight onto somebody's card, which is how Phone and Messaging
-     * reach a person: neither of them has a card of its own any more, and both have rows
-     * that are about somebody rather than about a call or a conversation.
-     *
-     * [returnTo] is the window that asked, and backing out of the card or the editor goes
-     * back to it rather than down into the rest of the address book. See
-     * [PeopleApp.beginVisit][rocks.gorjan.gokixp.apps.people.PeopleApp.beginVisit].
-     */
-    private fun showPeopleDialog(
-        contact: rocks.gorjan.gokixp.wp81.PeopleStore.Contact? = null,
-        newContactNumber: String? = null,
-        returnTo: String? = null,
-        search: Boolean = false
-    ) {
-        // The book is a section of Phone now: People opened on its own account - the tile,
-        // the app list, a search - is Phone on its contacts. Only an errand (somebody's
-        // card, a new contact) still opens People's own pages, and goes back when done.
-        if (contact == null && newContactNumber == null) {
-            showPhoneDialog()
-            phoneAppInstance?.let { phone ->
-                // After the window has a size, for a freshly opened one.
-                window.decorView.post { phone.showContacts(search) }
-            }
-            return
-        }
-        val errand = returnTo != null && (contact != null || newContactNumber != null)
-        if (floatingWindowManager.findAndFocusWindow("system.people")) {
-            val people = peopleAppInstance
-            // People was already open, with whatever the user had it on. It stays open
-            // when the errand is done; the asking window is simply put back in front.
-            if (errand) people?.beginVisit { returnFromPeople(returnTo!!, closePeople = false) }
-            else people?.forgetVisit()
-            contact?.let { people?.showProfile(it) }
-            newContactNumber?.let { people?.showNewContact(it) }
-            if (search) people?.startSearch()
-            return
-        }
-
-        val windowsDialog = createThemedWindowsDialog()
-        windowsDialog.windowIdentifier = "system.people"
-
-        val people = rocks.gorjan.gokixp.apps.people.PeopleApp(
-            context = this,
-            palette = rocks.gorjan.gokixp.wp81.WP81Palette.from(themeManager),
-            onRequestPermissions = { permissions ->
-                androidx.core.app.ActivityCompat.requestPermissions(
-                    this, permissions, PEOPLE_PERMISSION_REQUEST_CODE)
-            },
-            onNotify = { title, message -> showNotification(title, message) },
-            photoPicker = peoplePhotoPickerLauncher,
-            onShowThread = { number -> showMessagingDialog(address = number) }
-        )
-        peopleAppInstance = people
-        // The address book is the search this key was made for. See refreshWP81SearchOffer.
-        people.onSearchOfferChanged = { refreshWP81SearchOffer() }
-
-        val view = people.createView()
-        windowsDialog.setContentView(view)
-        windowsDialog.setBorderless()
-        windowsDialog.setSaveState(false)
-        windowsDialog.setMaximizable(true)
-        windowsDialog.setTaskbarIcon(R.drawable.wp81_glyph_people)
-        windowsDialog.setTitle("People")
-        windowsDialog.setOnCloseListener {
-            peopleAppInstance = null
-            // The wall on Start is the same address book. Anything added, starred or
-            // deleted in here has to reach it, and the way out of the app is the moment
-            // to say so. So do the other two programs that put names to numbers: a
-            // caller saved from the call history came in here to be saved, and should not
-            // still be offered as "add contact" when the history is looked at again.
-            refreshWP81People(force = true)
-            phoneAppInstance?.refresh()
-            messagingAppInstance?.refresh()
-        }
-        windowsDialog.setContextMenuView(contextMenu)
-        floatingWindowManager.showWindow(windowsDialog)
-        turnWP81PageIn(view)
-        // After the window, because the card is a page inside it and there has to be
-        // something for it to be a page over.
-        //
-        // Opened for nothing but this errand, so it closes again when the errand is over:
-        // a People window left behind Phone on the whole book is a window nobody opened.
-        if (errand) people.beginVisit { returnFromPeople(returnTo!!, closePeople = true) }
-        contact?.let { people.showProfile(it) }
-        newContactNumber?.let { people.showNewContact(it) }
-        // After the page has turned in, so the band opens on a laid-out list.
-        if (search) view.post { people.startSearch() }
-    }
-
-    /**
-     * The end of an errand in People: back to the window that sent the user there.
-     *
-     * [closePeople] where People was opened for it, which also re-reads Phone and Messaging
-     * through its close listener - somebody may just have been saved. Where People was
-     * already open it is left as it was and the two are re-read here instead.
-     */
-    private fun returnFromPeople(returnTo: String, closePeople: Boolean) {
-        if (closePeople) {
-            floatingWindowManager.findWindowByIdentifier("system.people")?.closeWindow()
-        } else {
-            phoneAppInstance?.refresh()
-            messagingAppInstance?.refresh()
-        }
-        floatingWindowManager.findAndFocusWindow(returnTo)
-    }
-
-    /**
-     * Opens Phone - the speed dial, the call log and the keypad.
-     *
-     * One window, on the same terms as People and for the same reason. The three ways in
-     * besides the app list all land here: the tile, this app's own missed-call
-     * notification, and an `ACTION_DIAL` from anywhere on the phone.
-     *
-     * A person reached from inside it opens People, and a conversation opens Messaging.
-     * They are three programs now, and a program that drew somebody else's page inside its
-     * own window would be the split undone.
-     */
-    private fun showPhoneDialog() {
-        // Opening Phone is seeing the missed calls, however it was opened. This used to
-        // happen only on the way in from the notification, so a call missed and then looked
-        // at from the tile stayed in the shade and on the tile. Before the early return,
-        // because bringing a window that is already open to the front is opening it too.
-        rocks.gorjan.gokixp.apps.phone.MissedCallReceiver.clear(this)
-
-        if (floatingWindowManager.findAndFocusWindow("system.phone")) {
-            // A window that was left open is showing whatever the log said when it was
-            // last read, which on a launcher can be days ago. Opening Phone is asking to
-            // see the calls, and the answer should not be the ones from before the call
-            // the user opened it about. Its own watch covers the window that is on screen
-            // while a call comes in; this covers the one that was buried behind Start.
-            phoneAppInstance?.refresh()
-            return
-        }
-
-        val windowsDialog = createThemedWindowsDialog()
-        windowsDialog.windowIdentifier = "system.phone"
-
-        val phone = rocks.gorjan.gokixp.apps.phone.PhoneApp(
-            context = this,
-            palette = rocks.gorjan.gokixp.wp81.WP81Palette.from(themeManager),
-            onRequestPermissions = { permissions ->
-                androidx.core.app.ActivityCompat.requestPermissions(
-                    this, permissions, PEOPLE_PERMISSION_REQUEST_CODE)
-            },
-            onNotify = { title, message -> showNotification(title, message) },
-            onBecomeDialer = { requestDialerRole() },
-            onShowContact = { person ->
-                showPeopleDialog(contact = person, returnTo = "system.phone")
-            },
-            onNewContact = { number ->
-                // Never null: an empty number is still a new contact, opened from the strip.
-                showPeopleDialog(newContactNumber = number, returnTo = "system.phone")
-            },
-            onShowThread = { number -> showMessagingDialog(address = number) }
-        )
-        phoneAppInstance = phone
-        // Phone stands on the same address book People does, on the contacts section of
-        // its panorama - so the key searches it in here too. See refreshWP81SearchOffer.
-        phone.onSearchOfferChanged = { refreshWP81SearchOffer() }
-
-        val view = phone.createView()
-        windowsDialog.setContentView(view)
-        windowsDialog.setBorderless()
-        windowsDialog.setSaveState(false)
-        windowsDialog.setMaximizable(true)
-        windowsDialog.setTaskbarIcon(R.drawable.wp81_glyph_phone)
-        windowsDialog.setTitle("Phone")
-        windowsDialog.setOnCloseListener {
-            phoneAppInstance = null
-            // Somebody starred or unstarred on the favourites wall is the same book the
-            // People tile is a mosaic of.
-            refreshWP81People(force = true)
-        }
-        windowsDialog.setContextMenuView(contextMenu)
-        floatingWindowManager.showWindow(windowsDialog)
-        turnWP81PageIn(view)
-    }
-
-    /**
-     * Opens Messaging - the conversations, and one of them if the caller named a number.
-     *
-     * [address] and [draft] are how everything else on the phone asks for this: a
-     * notification tapped, an `sms:` link followed, a share sheet that picked the messaging
-     * app before it picked a person. Handed to the app after its window is up, because a
-     * conversation is a page inside it.
-     */
-    private fun showMessagingDialog(address: String? = null, draft: String? = null) {
-        if (floatingWindowManager.findAndFocusWindow("system.messaging")) {
-            messagingAppInstance?.showMessages(address, draft)
-            return
-        }
-
-        val windowsDialog = createThemedWindowsDialog()
-        windowsDialog.windowIdentifier = "system.messaging"
-
-        val messaging = rocks.gorjan.gokixp.apps.messaging.MessagingApp(
-            context = this,
-            palette = rocks.gorjan.gokixp.wp81.WP81Palette.from(themeManager),
-            onRequestPermissions = { permissions ->
-                androidx.core.app.ActivityCompat.requestPermissions(
-                    this, permissions, PEOPLE_PERMISSION_REQUEST_CODE)
-            },
-            onNotify = { title, message -> showNotification(title, message) },
-            onBecomeMessenger = { requestSmsRole() },
-            onShowContact = { person ->
-                showPeopleDialog(contact = person, returnTo = "system.messaging")
-            },
-            onNewContact = { number ->
-                showPeopleDialog(newContactNumber = number, returnTo = "system.messaging")
-            }
-        )
-        messagingAppInstance = messaging
-
-        val view = messaging.createView()
-        windowsDialog.setContentView(view)
-        windowsDialog.setBorderless()
-        windowsDialog.setSaveState(false)
-        windowsDialog.setMaximizable(true)
-        windowsDialog.setTaskbarIcon(R.drawable.wp81_glyph_message_smiley)
-        windowsDialog.setTitle("Messaging")
-        windowsDialog.setOnCloseListener { messagingAppInstance = null }
-        windowsDialog.setContextMenuView(contextMenu)
-        floatingWindowManager.showWindow(windowsDialog)
-        turnWP81PageIn(view)
-        messaging.showMessages(address, draft)
-    }
 
     /**
      * Opens Welcome, the phone's version of the window the desktop themes show after an
@@ -3502,7 +3268,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * [startOnReleaseNotes] is the update itself opening the program rather than the user:
      * it lands on what changed instead of on the introduction. See showWelcomeScreenIfNeeded.
      */
-    private fun showWelcomeDialogWP81(startOnReleaseNotes: Boolean = false) {
+    internal fun showWelcomeDialogWP81(startOnReleaseNotes: Boolean = false) {
         if (floatingWindowManager.findAndFocusWindow("system.welcome")) return
 
         val windowsDialog = createThemedWindowsDialog()
@@ -3927,7 +3693,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * Ordered by how visibly the launcher suffers without it: the keyboard first, because
      * a keyboard that is installed and not enabled looks like a keyboard that is missing.
      */
-    private fun launcherPermissions(): List<rocks.gorjan.gokixp.apps.welcome.WelcomeApp.Permission> {
+    internal fun launcherPermissions(): List<rocks.gorjan.gokixp.apps.welcome.WelcomeApp.Permission> {
         fun granted(perm: String) = androidx.core.content.ContextCompat.checkSelfPermission(
             this, perm) == PackageManager.PERMISSION_GRANTED
 
@@ -4155,7 +3921,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * access and the like - each live on a page of Android's own and cannot be asked for
      * from here; the permissions page lists them with a tap to each.
      */
-    private fun requestMissingPermissions(): Boolean {
+    internal fun requestMissingPermissions(): Boolean {
         val missing = launcherPermissions().flatMap { it.runtime }.distinct().filter {
             androidx.core.content.ContextCompat.checkSelfPermission(this, it) !=
                 PackageManager.PERMISSION_GRANTED
@@ -4213,7 +3979,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * which is silent, because the read simply returns null and the keyboard then reports
      * itself as off while working perfectly well.
      */
-    private fun isOwnKeyboardEnabled(): Boolean = try {
+    internal fun isOwnKeyboardEnabled(): Boolean = try {
         getSystemService(android.view.inputmethod.InputMethodManager::class.java)
             ?.enabledInputMethodList
             ?.any { it.packageName == packageName } == true
@@ -4231,7 +3997,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * starts the same activity with `NEW_TASK` because an input method has no task to
      * start one in - see WP81KeyboardService.showSettings.
      */
-    private fun openKeyboardSettings() {
+    internal fun openKeyboardSettings() {
         try {
             startActivity(
                 Intent(this, rocks.gorjan.gokixp.wp81.keyboard.KeyboardSettingsActivity::class.java)
@@ -4256,7 +4022,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * screen and cannot afford to take that on faith - see the same guard on every other
      * screen this hands over to.
      */
-    private fun openPhoneSettings() {
+    internal fun openPhoneSettings() {
         try {
             startActivity(
                 Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
@@ -4328,7 +4094,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * itself on the next pass, and a turn measured against a view with no height yet
      * pivots around the wrong place.
      */
-    private fun turnWP81PageIn(view: View) {
+    internal fun turnWP81PageIn(view: View) {
         if (wp81Shell == null) return
         view.post { rocks.gorjan.gokixp.wp81.MetroPageTransition(view).playIn() }
     }
@@ -4781,7 +4547,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * hundreds of megabytes, and the XP picker - which draws none of them, it is a list of
      * names - paid it in full every time it opened. It was the largest thing in the heap.
      */
-    private fun loadWallpapers(previewPx: Int = 0): List<WallpaperItem> {
+    internal fun loadWallpapers(previewPx: Int = 0): List<WallpaperItem> {
         val wallpapers = mutableListOf<WallpaperItem>()
 
         // Load all wallpapers from assets in alphabetical order
@@ -5469,7 +5235,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * this from Android's own screens at any time, and a checkbox in Display Properties
      * remembering an answer the system has since overruled is a setting that lies.
      */
-    private fun isDefaultBrowser(): Boolean = try {
+    internal fun isDefaultBrowser(): Boolean = try {
         val roles = getSystemService(android.app.role.RoleManager::class.java)
         roles?.isRoleHeld(android.app.role.RoleManager.ROLE_BROWSER) == true
     } catch (e: Exception) {
@@ -5486,7 +5252,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * case the request would be refused outright and that screen is where it can be given
      * away again, or the phone has no such role and the list is all there is.
      */
-    private fun requestDefaultBrowser() {
+    internal fun requestDefaultBrowser() {
         try {
             val roles = getSystemService(android.app.role.RoleManager::class.java)
             if (roles != null &&
@@ -5638,7 +5404,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
 
 
     
-    private fun saveDesktopIcons() {
+    internal fun saveDesktopIcons() {
         val prefs = getSharedPreferences(PREFS_NAME, MODE_PRIVATE)
         val gson = Gson()
 
@@ -6283,7 +6049,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * Turns with the phone, or stays upright, as set for the screen in use: the folded and
      * unfolded screens each have their own switch in Settings > theme > rotation.
      */
-    private fun applyWP81Rotation() {
+    internal fun applyWP81Rotation() {
         val unfolded = resources.configuration.smallestScreenWidthDp >= 600
         val wanted = if (themeManager.getWP81Rotate(unfolded))
             android.content.pm.ActivityInfo.SCREEN_ORIENTATION_FULL_USER
@@ -7143,7 +6909,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * and everything that finds an icon finds it by id: which tile was dragged, which was
      * resized, which was unpinned.
      */
-    private fun newIconId(packageName: String): String {
+    internal fun newIconId(packageName: String): String {
         val base = "${packageName}_${System.currentTimeMillis()}"
         if (desktopIcons.none { it.id == base }) return base
         var copy = 2
@@ -7151,7 +6917,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         return "${base}_$copy"
     }
 
-    private fun removeIcons(ids: Set<String>) {
+    internal fun removeIcons(ids: Set<String>) {
         if (ids.isEmpty()) return
         desktopIcons.removeAll { it.id in ids }
         // A tile's colour is remembered against the icon's id, and no icon will ever carry
@@ -7175,7 +6941,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * outlive everything: they are saved, loaded and saved again for as long as the
      * launcher is installed. See [pruneStrayIcons], which clears up any that got away.
      */
-    private fun iconIdsWithContents(icon: DesktopIcon): Set<String> {
+    internal fun iconIdsWithContents(icon: DesktopIcon): Set<String> {
         val ids = mutableSetOf(icon.id)
         if (icon.type != IconType.FOLDER) return ids
         // A folder inside a folder is one level more than the shell offers today, but the
@@ -7622,7 +7388,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     }
 
 
-    private var wp81Shell: rocks.gorjan.gokixp.wp81.WP81Shell? = null
+    internal var wp81Shell: rocks.gorjan.gokixp.wp81.WP81Shell? = null
 
 
     /**
@@ -7636,7 +7402,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * against onNewIntent is not guaranteed, and onResume is documented to follow both.
      */
     private var wp81AwayBehindAnotherApp = false
-    private val wp81IconProvider by lazy {
+    internal val wp81IconProvider by lazy {
         rocks.gorjan.gokixp.wp81.MonochromeIconProvider(this).also {
             it.stylize = themeManager.getWP81StylizeIcons()
             it.stylizeExcluded = themeManager.getWP81StylizeExcluded()
@@ -7770,6 +7536,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         val palette = rocks.gorjan.gokixp.wp81.WP81Palette.from(themeManager)
         rocks.gorjan.gokixp.wp81.MetroMotion.setSpeed(themeManager.getWP81AnimationSpeed())
         rocks.gorjan.gokixp.wp81.FolderPreviewView.turnsEnabled = themeManager.getWP81FolderTurns()
+        rocks.gorjan.gokixp.wp81.FolderPreviewView.denseGrid = themeManager.getWP81FolderDense()
 
         val mainBackground = findViewById<RelativeLayout>(R.id.main_background)
         mainBackground?.setBackgroundColor(palette.background)
@@ -7886,6 +7653,8 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             refreshWP81Battery()
         }
         shell.startScreen.onTileUnpin = { tile -> unpinOrHideWP81Tile(tile) }
+        shell.startScreen.onDragBegan = { onWP81DragBegan() }
+        shell.startScreen.onDragEnded = { onWP81DragEnded() }
         // The foot mark is Alarms' - it wears that app's icon and is about that app's
         // alarms - so it opens Alarms rather than the tile it happens to be standing on.
         shell.startScreen.onAlarmMarkTap = { showAlarmsDialog() }
@@ -8231,7 +8000,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * Called from [updateNotificationDots], which the listener already invokes on every
      * change, so tiles track the shade without a poll of their own.
      */
-    private fun refreshWP81Notifications() {
+    internal fun refreshWP81Notifications() {
         val shell = wp81Shell ?: return
         // A missed call arriving or being dismissed decides whether the Phone tile wears
         // its handset or the mark for a call that went unanswered, and a text does the
@@ -8316,7 +8085,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * into the wall, a folder page turning in - since those tiles are as live as the ones
      * they were filed away from.
      */
-    private fun refreshWP81LiveRuns() {
+    internal fun refreshWP81LiveRuns() {
         refreshWP81News()
         refreshWP81Photos()
         refreshWP81People()
@@ -8473,7 +8242,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * was the same word twice, one above the other, and the picture mark in the corner was
      * a third. What is left is the one line that says what is actually going on.
      */
-    private fun refreshWP81Photos(force: Boolean = false) {
+    internal fun refreshWP81Photos(force: Boolean = false) {
         val shell = wp81Shell ?: return
         if (!wp81HasPhotosTile()) return
 
@@ -8598,7 +8367,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * else, because how many of the second the wall needs depends on how many squares it
      * has - which is the tile's business, not this one's. See TileView.applyPeopleGrid.
      */
-    private fun refreshWP81People(force: Boolean = false) {
+    internal fun refreshWP81People(force: Boolean = false) {
         val shell = wp81Shell ?: return
         if (!wp81HasPeopleTile()) return
 
@@ -8704,7 +8473,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     }
 
 
-    private fun wp81NotificationsFor(
+    internal fun wp81NotificationsFor(
         tile: rocks.gorjan.gokixp.wp81.Tile
     ): List<rocks.gorjan.gokixp.wp81.TileView.Line> =
         // An app that is playing something shows that instead; its notifications would be
@@ -8977,7 +8746,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         emptyMap()
 
     /** Resolves every folder's contents into the mini tiles its own tile shows. */
-    private fun buildWP81FolderPreviews() {
+    internal fun buildWP81FolderPreviews() {
         wp81FolderPreviews = desktopIcons
             .filter { it.parentFolderId != null }
             .groupBy { it.parentFolderId!! }
@@ -9133,7 +8902,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * Straight from the cache: a preview is icons, and what is unread inside the folder is
      * marked on the folder's name rather than on the squares.
      */
-    private fun wp81FolderPreviewFor(
+    internal fun wp81FolderPreviewFor(
         tile: rocks.gorjan.gokixp.wp81.Tile
     ): List<rocks.gorjan.gokixp.wp81.FolderPreviewView.Entry> {
         if (tile.kind != rocks.gorjan.gokixp.wp81.Tile.Kind.FOLDER) return emptyList()
@@ -9141,7 +8910,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     }
 
     /** Which kind of tile a desktop icon becomes. Shared by Start, folders and previews. */
-    private fun wp81KindFor(icon: DesktopIcon): rocks.gorjan.gokixp.wp81.Tile.Kind =
+    internal fun wp81KindFor(icon: DesktopIcon): rocks.gorjan.gokixp.wp81.Tile.Kind =
         wp81TileHost.kindFor(icon)
 
     /**
@@ -9166,13 +8935,13 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * on an alphabetical one. Writing never falls back: it puts the arrangement where the
      * orientation it was made in will find it.
      */
-    private var DesktopIcon.wp81TileIndex: Int?
+    internal var DesktopIcon.wp81TileIndex: Int?
         get() = if (wp81Landscape()) tileIndexLandscape ?: tileIndex else tileIndex
         set(value) {
             if (wp81Landscape()) tileIndexLandscape = value else tileIndex = value
         }
 
-    private var DesktopIcon.wp81TileSize: String?
+    internal var DesktopIcon.wp81TileSize: String?
         get() = if (wp81Landscape()) tileSizeLandscape ?: tileSize else tileSize
         set(value) {
             if (wp81Landscape()) tileSizeLandscape = value else tileSize = value
@@ -9185,7 +8954,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * Start background, where one painted the accent would be a solid block of it - and
      * seeing the wallpaper is the entire point of the switch. See TileView.onDraw.
      */
-    private fun wp81ColorFor(tile: rocks.gorjan.gokixp.wp81.Tile): Int? =
+    internal fun wp81ColorFor(tile: rocks.gorjan.gokixp.wp81.Tile): Int? =
         wp81TileHost.colorFor(tile)
 
     /**
@@ -9194,7 +8963,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * In place, like the colour picker: rebuilding to change what is only a paint job
      * would drop the selection and replay every tile's entrance.
      */
-    private fun applyWP81TileColors() {
+    internal fun applyWP81TileColors() {
         val shell = wp81Shell ?: return
         wp81TileHost.refreshColors()
         // The walls are told as well as the tiles: a tile with words on it is drawn over a
@@ -9230,7 +8999,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * The walls rather than the tiles, which hand it down: a tile built after the switch
      * was thrown has to be born knowing it. See TileView.dimAllTiles.
      */
-    private fun applyWP81DimAllTiles() {
+    internal fun applyWP81DimAllTiles() {
         val shell = wp81Shell ?: return
         val dim = themeManager.getWP81DimAllTiles()
         val amount = themeManager.getWP81DimAmount()
@@ -9240,7 +9009,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         shell.folderPage.contents.dimAmount = amount
     }
 
-    private fun refreshWP81Tiles() {
+    internal fun refreshWP81Tiles() {
         val shell = wp81Shell ?: return
         wp81TileHost.refreshColors()
         // Set before the tiles are built, so each one is born knowing which mark to wear.
@@ -9287,7 +9056,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * something real rather than animating for its own sake, and cost nothing extra to
      * keep current.
      */
-    private fun wp81LiveWidgetContent(tile: rocks.gorjan.gokixp.wp81.Tile): rocks.gorjan.gokixp.wp81.TileView.Reading? =
+    internal fun wp81LiveWidgetContent(tile: rocks.gorjan.gokixp.wp81.Tile): rocks.gorjan.gokixp.wp81.TileView.Reading? =
         wp81TileHost.liveContent(tile) { size -> wp81CalendarSummary(size) }
 
     /**
@@ -9420,7 +9189,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * Returning null leaves a widget one-sided, and turning it over spins it back to
      * itself rather than doing nothing.
      */
-    private fun wp81LiveWidgetBack(tile: rocks.gorjan.gokixp.wp81.Tile): rocks.gorjan.gokixp.wp81.TileView.Reading? {
+    internal fun wp81LiveWidgetBack(tile: rocks.gorjan.gokixp.wp81.Tile): rocks.gorjan.gokixp.wp81.TileView.Reading? {
         val locale = java.util.Locale.getDefault()
         val now = java.util.Date()
         return when (tile.kind) {
@@ -9503,7 +9272,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * it in words - "sunny", "good aqi", an appointment - and a mark repeating that is one
      * more thing on a tile whose whole job is to be read at a glance.
      */
-    private fun wp81WidgetGlyphFor(
+    internal fun wp81WidgetGlyphFor(
         tile: rocks.gorjan.gokixp.wp81.Tile
     ): Pair<Int?, Int?> = when (tile.kind) {
         rocks.gorjan.gokixp.wp81.Tile.Kind.LIVE_WEATHER -> null to null
@@ -9531,7 +9300,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * preferences this shell has open anyway, the answer changes the moment an alarm is
      * set or goes off, and a cache would only be somewhere for a stale mark to sit.
      */
-    private fun wp81AlarmMarkFor(tile: rocks.gorjan.gokixp.wp81.Tile): Int? = when (tile.kind) {
+    internal fun wp81AlarmMarkFor(tile: rocks.gorjan.gokixp.wp81.Tile): Int? = when (tile.kind) {
         rocks.gorjan.gokixp.wp81.Tile.Kind.LIVE_CLOCK ->
             R.drawable.wp81_glyph_clock.takeIf { wp81AlarmDueWithinDay() }
 
@@ -9635,7 +9404,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     }
 
     /** Resolves the art for one tile: fixed glyph for built-ins, provider for real apps. */
-    private fun wp81GlyphFor(
+    internal fun wp81GlyphFor(
         tile: rocks.gorjan.gokixp.wp81.Tile
     ): rocks.gorjan.gokixp.wp81.MonochromeIconProvider.Glyph? {
         // An icon the user chose outranks everything derived - the app's themed monochrome
@@ -9697,7 +9466,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         super.startActivity(intent, options)
     }
 
-    private fun launchWP81Tile(tile: rocks.gorjan.gokixp.wp81.Tile) {
+    internal fun launchWP81Tile(tile: rocks.gorjan.gokixp.wp81.Tile) {
         val icon = desktopIcons.firstOrNull { it.id == tile.id }
         when (tile.kind) {
             // Folders are opened in place by the wall itself - see onFolderOpened - so a
@@ -9782,7 +9551,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
 
         if (!tile.kind.isBuiltIn && !inFolder) {
             items.add(rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item("unpin from start") {
-                shell?.startScreen?.unpinTile(tile)
+                unpinWP81TileWithUndo(tile)
             })
         }
 
@@ -9940,7 +9709,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
 
     // ---- pending image pick -----------------------------------------------------------
 
-    private fun setPendingImagePick(target: String) {
+    internal fun setPendingImagePick(target: String) {
         getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit {
             putString(KEY_PENDING_IMAGE_PICK, target)
         }
@@ -10095,7 +9864,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     }
 
     /** [applyIconPack], and everything wearing an app icon repainted around it. */
-    private fun commitIconPack(reopen: Boolean = false) {
+    internal fun commitIconPack(reopen: Boolean = false) {
         applyIconPack(reopen)
         cachedAppList = null
         wp81IconProvider.invalidateAll()
@@ -10112,7 +9881,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * The way to the store is last, and is offered even when packs are installed - a
      * search for more of them is a reasonable thing to want from the row that lists them.
      */
-    private fun showIconPackChooser(anchorY: Float) {
+    internal fun showIconPackChooser(anchorY: Float) {
         if (wp81Shell == null) return
         val current = themeManager.getWP81IconPack()
         // Off the main thread: finding the packs means asking the package manager, once per
@@ -10174,7 +9943,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     }
 
     /** Tells the settings page which pack is on, and how many there are to choose from. */
-    private fun refreshWP81IconPackRow() {
+    internal fun refreshWP81IconPackRow() {
         val shell = wp81Shell ?: return
         val current = themeManager.getWP81IconPack()
         val name = wp81IconPack?.label?.takeIf { current != null }
@@ -10282,7 +10051,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     private var wp81IconsPageLoaded = false
 
     /** Fills the icons page: every launchable app, colour logos first. */
-    private fun loadWP81IconsPage() {
+    internal fun loadWP81IconsPage() {
         wp81IconsPageLoaded = true
         Thread {
             val pm = packageManager
@@ -10319,7 +10088,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     }
 
     /** The commands for one app on the icons page. */
-    private fun showWP81IconAppMenu(pkg: String, label: String, anchorY: Float) {
+    internal fun showWP81IconAppMenu(pkg: String, label: String, anchorY: Float) {
         val shell = wp81Shell ?: return
         val items = mutableListOf<rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item>()
         items.add(rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item("choose icon") {
@@ -10347,7 +10116,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     }
 
     /** Repaints everything wearing an app mark after the stylise settings changed. */
-    private fun applyWP81IconStyleChange(pkg: String? = null) {
+    internal fun applyWP81IconStyleChange(pkg: String? = null) {
         if (pkg != null) wp81IconProvider.invalidate(pkg) else wp81IconProvider.invalidateAll()
         refreshWP81Tiles()
         refreshWP81AppList()
@@ -10357,10 +10126,11 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
 
     /** Hides a built-in tile from Start. Its position is kept for when it comes back. */
     private fun hideWP81Tile(tileId: String) {
+        val before = wp81Arrangement()
         themeManager.setWP81HiddenTiles(themeManager.getWP81HiddenTiles() + tileId)
         wp81Shell?.exitEditModeEverywhere()
         refreshWP81Tiles()
-        showNotification("Tile hidden", "Bring it back from the hidden list while editing")
+        offerWP81Undo(before, "Tile hidden")
     }
 
     private fun restoreWP81Tile(tileId: String) {
@@ -10385,8 +10155,87 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             // the wall's list, did not find them and returned, so the handle on a tile
             // inside a folder did nothing whatsoever.
             wp81TileIsInFolder(tile) -> removeWP81TileFromFolder(tile)
-            else -> shell.startScreen.unpinTile(tile)
+            else -> unpinWP81TileWithUndo(tile)
         }
+    }
+
+    // ---------------------------------------------------------------- undo
+
+    /**
+     * Everything an unpin, a hide, a removal from a folder or a move can change: the icons
+     * (where each is, what it is filed in, which exist at all), where the shell's own tiles
+     * sit, which are hidden, and the colours and pictures that are forgotten with an icon.
+     */
+    internal class WP81Arrangement(
+        val icons: List<DesktopIcon>,
+        val placements: Map<String, Pair<rocks.gorjan.gokixp.wp81.TileSize, Int>>,
+        val hidden: Set<String>,
+        val colors: Map<String, Int>,
+        val noPicture: Set<String>
+    ) {
+        /** Where everything stands, for telling whether a drag changed anything. */
+        val layoutKey: List<Any?> = icons.map {
+            listOf(it.id, it.parentFolderId, it.tileIndex, it.tileSize, it.tileIndexLandscape)
+        } + placements.toSortedMap().toList()
+    }
+
+    internal fun wp81Arrangement() = WP81Arrangement(
+        icons = desktopIcons.map { it.copy() },
+        placements = loadWP81BuiltInPlacements().toMap(),
+        hidden = themeManager.getWP81HiddenTiles(),
+        colors = themeManager.getWP81TileColors(),
+        noPicture = themeManager.getWP81TilesWithoutPicture()
+    )
+
+    /** The arrangement as it was when a tile was picked up. See [onWP81DragEnded]. */
+    private var wp81DragArrangement: WP81Arrangement? = null
+
+    /** A band across the top saying what was done, which undoes it when tapped. */
+    internal fun offerWP81Undo(before: WP81Arrangement, what: String) {
+        showNotification(what, "Tap to undo", UNDO_DURATION_MS) { restoreWP81Arrangement(before) }
+    }
+
+    private fun restoreWP81Arrangement(before: WP81Arrangement) {
+        desktopIcons.clear()
+        desktopIcons.addAll(before.icons.map { it.copy() })
+        saveDesktopIcons()
+        saveWP81BuiltInPlacements(before.placements)
+        themeManager.setWP81HiddenTiles(before.hidden)
+        val colorsNow = themeManager.getWP81TileColors()
+        for (id in colorsNow.keys + before.colors.keys) {
+            if (colorsNow[id] != before.colors[id]) themeManager.setWP81TileColor(id, before.colors[id])
+        }
+        val noPictureNow = themeManager.getWP81TilesWithoutPicture()
+        for (id in noPictureNow + before.noPicture) {
+            val hiddenBefore = id in before.noPicture
+            if ((id in noPictureNow) != hiddenBefore) themeManager.setWP81TilePicture(id, !hiddenBefore)
+        }
+        val shell = wp81Shell ?: return
+        shell.exitEditModeEverywhere()
+        if (shell.isFolderOpen()) shell.closeFolder()
+        refreshWP81Tiles()
+    }
+
+    private fun unpinWP81TileWithUndo(tile: rocks.gorjan.gokixp.wp81.Tile) {
+        val shell = wp81Shell ?: return
+        val before = wp81Arrangement()
+        if (shell.startScreen.unpinTile(tile.id)) offerWP81Undo(before, "Unpinned")
+    }
+
+    internal fun onWP81DragBegan() {
+        wp81DragArrangement = wp81Arrangement()
+    }
+
+    /**
+     * Offers the move back once it has been written down. Read a moment after the drop,
+     * since a tile dropped into a folder is filed at the end of its shrinking animation.
+     */
+    internal fun onWP81DragEnded() {
+        val before = wp81DragArrangement ?: return
+        wp81DragArrangement = null
+        wp81Shell?.startScreen?.postDelayed({
+            if (wp81Arrangement().layoutKey != before.layoutKey) offerWP81Undo(before, "Moved")
+        }, UNDO_CHECK_DELAY_MS)
     }
 
     /** Whether a tile is filed inside a folder rather than pinned to Start. */
@@ -10463,486 +10312,9 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     private fun wp81BlankIcon(): Drawable =
         android.graphics.drawable.ColorDrawable(android.graphics.Color.TRANSPARENT)
 
-    /**
-     * Opens the WP8.1 settings page and populates its wallpaper strip.
-     *
-     * Wallpaper drawables are decoded off the main thread - there are a few dozen bundled
-     * and decoding them inline visibly stutters the page-in.
-     */
-    private fun openWP81Settings() {
-        val shell = wp81Shell ?: return
-        shell.openSettings()
-        shell.settingsPage.setDefaultBrowser(isDefaultBrowser())
-        shell.settingsPage.setKeyboardEnabled(isOwnKeyboardEnabled())
-        refreshWP81BackupRows()
-        refreshDefaultBrowser = { shell.settingsPage.setDefaultBrowser(isDefaultBrowser()) }
-        refreshWP81IconPackRow()
-        refreshWP81CustomBackground()
-        Thread {
-            val items = try {
-                val stripPx = wp81StripPreviewPx()
-                loadWallpapers(previewPx = stripPx).mapNotNull { item ->
-                    val drawable = item.drawable ?: return@mapNotNull null
-                    item.filePath?.let { path -> path to drawable }
-                }
-            } catch (e: Exception) {
-                Log.e("MainActivity", "WP8.1: failed to load wallpapers", e)
-                emptyList()
-            }
-            runOnUiThread {
-                shell.settingsPage.setWallpapers(items, themeManager.getWP81StartBackground())
-                refreshWP81BackgroundControls()
-            }
-        }.start()
-    }
-
-    private fun wireWP81Settings(shell: rocks.gorjan.gokixp.wp81.WP81Shell) {
-        shell.settingsPage.onKeyboard = { openKeyboardSettings() }
-        shell.settingsPage.onPhoneSettings = { openPhoneSettings() }
-        // Welcome, opened over settings rather than in place of it - it is a program, and
-        // it comes up in a window like every other one. Closing it leaves the user where
-        // they were, which is the list they opened it from.
-        shell.settingsPage.onAbout = { showWelcomeDialogWP81() }
-        // The full spectrum, answered the same way a swatch is - wallpaper warning and all.
-        shell.settingsPage.onCustomAccent = {
-            shell.colorPicker.showForAccent(themeManager.getWP81Accent()) { color ->
-                shell.settingsPage.showAccent(color)
-                shell.settingsPage.onAccentPicked?.invoke(color)
-            }
-        }
-        shell.settingsPage.onAccentPicked = { color ->
-            // Behind the tiles, the picture is tinted with the accent rather than in place
-            // of it, so the new colour shows and there is nothing to warn about.
-            if (themeManager.getWP81StartBackground() == null ||
-                themeManager.getWP81StartBackgroundMode() == "behind"
-            ) {
-                commitWP81Appearance(color, themeManager.isWP81Dark())
-            } else {
-                // The tiles that wear the accent are windows onto the wallpaper while one is
-                // set, so a new accent would change nothing the user can see. Said first,
-                // and the pick held back until it is agreed to: the swatch goes back to the
-                // accent in use, and only "change" takes the wallpaper off and paints.
-                shell.settingsPage.showAccent(themeManager.getWP81Accent())
-                shell.inputDialog.confirm(
-                    "tile color",
-                    "a wallpaper is showing through the tiles, so they won't take this " +
-                        "color. change the color and remove the wallpaper?",
-                    "change"
-                ) {
-                    themeManager.setWP81StartBackground(null)
-                    applyWP81StartBackground()
-                    refreshWP81BackgroundControls()
-                    shell.settingsPage.showAccent(color)
-                    commitWP81Appearance(color, themeManager.isWP81Dark())
-                }
-            }
-        }
-        shell.settingsPage.onDarkPicked = { dark ->
-            commitWP81Appearance(themeManager.getWP81Accent(), dark)
-        }
-        shell.settingsPage.onBackgroundPicked = { path ->
-            themeManager.setWP81StartBackground(path)
-            // A fresh pick starts centred; the preview strip is how it gets reframed.
-            themeManager.setWP81StartBackgroundFocusX(0.5f)
-            applyWP81StartBackground()
-            refreshWP81BackgroundControls()
-        }
-        shell.settingsPage.onBlurChanged = { amount ->
-            themeManager.setWP81StartBackgroundBlur(amount)
-            refreshWP81Blur()
-        }
-        shell.settingsPage.onDriftChanged = { enabled ->
-            themeManager.setWP81StartBackgroundDrift(enabled)
-            shell.setBackgroundDrift(enabled)
-        }
-        shell.settingsPage.onHideTileColorsChanged = { hidden ->
-            themeManager.setWP81HideTileColors(hidden)
-            applyWP81TileColors()
-        }
-        shell.settingsPage.onDimAllTilesChanged = { dim ->
-            themeManager.setWP81DimAllTiles(dim)
-            applyWP81DimAllTiles()
-        }
-        shell.settingsPage.setPermissions(launcherPermissions())
-        shell.settingsPage.onGrantAllPermissions = {
-            if (!requestMissingPermissions()) {
-                showNotification("Permissions",
-                    "Everything Android can ask for here is allowed. The rest each open their own page.")
-            }
-        }
-        shell.settingsPage.onAnimationSpeedChanged = { value ->
-            themeManager.setWP81AnimationSpeed(value)
-            rocks.gorjan.gokixp.wp81.MetroMotion.setSpeed(value)
-        }
-        shell.settingsPage.onDimAmountChanged = { amount ->
-            themeManager.setWP81DimAmount(amount)
-            applyWP81DimAllTiles()
-        }
-        shell.settingsPage.setFolderTurns(themeManager.getWP81FolderTurns())
-        shell.settingsPage.onFolderTurnsChanged = { enabled ->
-            themeManager.setWP81FolderTurns(enabled)
-            rocks.gorjan.gokixp.wp81.FolderPreviewView.turnsEnabled = enabled
-            // Stopped where they are, the squares would be showing whichever apps the last
-            // turn happened to leave there; back to the first ones, in the folder's order.
-            if (!enabled) {
-                shell.startScreen.resetFolderPreviews()
-                shell.folderPage.contents.resetFolderPreviews()
-            }
-        }
-        shell.settingsPage.onTileCountsChanged = { enabled ->
-            themeManager.setWP81TileCounts(enabled)
-            applyWP81TileCounts()
-        }
-        // The keys' own colour. Applied to the bar rather than through the palette: the
-        // accent strip is the navigation bar's alone, and everything else on screen keeps
-        // the page's ground. See WP81NavBar.setAccented.
-        shell.settingsPage.setAccentNavBar(themeManager.getWP81AccentNavBar())
-        shell.settingsPage.onAccentNavBarChanged = { enabled ->
-            themeManager.setWP81AccentNavBar(enabled)
-            paintWP81NavBar()
-        }
-        // How much of the screen the shell is given: its own keys, and the phone's bars.
-        // Neither is a repaint - both change what is laid out where - so each goes to the
-        // applier that owns that, rather than through the palette.
-        shell.settingsPage.setScreenControls(
-            hideNavBar = themeManager.getWP81HideNavBar(),
-            hideSystemStatus = themeManager.getWP81HideSystemStatusBar(),
-            hideSystemNav = themeManager.getWP81HideSystemNavBar()
-        )
-        shell.settingsPage.setNavBarAutoHide(themeManager.getWP81NavBarAutoHide())
-        shell.settingsPage.setNavBarEverywhere(themeManager.getWP81NavBarEverywhere())
-        shell.settingsPage.onNavBarEverywhereChanged = { on ->
-            themeManager.setWP81NavBarEverywhere(on)
-            if (on && !LockScreenAccessibilityService.isServiceEnabled()) {
-                showNotification("Navigation bar",
-                    "Turn on the launcher's accessibility service to show it over other apps")
-                startActivity(Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS))
-            }
-            LockScreenAccessibilityService.refreshBar()
-        }
-        shell.settingsPage.onNavBarAutoHideChanged = { on ->
-            themeManager.setWP81NavBarAutoHide(on)
-            applyWP81NavBarVisibility()
-        }
-        shell.settingsPage.setRotation(themeManager.getWP81Rotate(false), themeManager.getWP81Rotate(true))
-        shell.settingsPage.onRotateChanged = { unfolded, on ->
-            themeManager.setWP81Rotate(unfolded, on)
-            applyWP81Rotation()
-        }
-        shell.settingsPage.onBackgroundModeChanged = { mode ->
-            themeManager.setWP81StartBackgroundMode(mode)
-            applyWP81StartBackground()
-            refreshWP81Tiles()
-        }
-        shell.settingsPage.onHideNavBarChanged = { hidden ->
-            themeManager.setWP81HideNavBar(hidden)
-            // applyWP81NavBarVisibility also tells the copy over other apps.
-            applyWP81NavBarVisibility()
-        }
-        shell.settingsPage.onSearchSettingsChanged = { shell.appList.refreshSearchExtras() }
-        shell.settingsPage.setNavBarStyle(
-            themeManager.getWP81NavBarSize(), themeManager.getWP81NavBarThin())
-        shell.settingsPage.onNavBarStyleChanged = { size, thin ->
-            themeManager.setWP81NavBarSize(size)
-            themeManager.setWP81NavBarThin(thin)
-            applyWP81NavBarVisibility()
-            findViewById<View>(R.id.root_container)?.let {
-                androidx.core.view.ViewCompat.requestApplyInsets(it)
-            }
-        }
-        shell.settingsPage.onHideSystemStatusBarChanged = { hidden ->
-            themeManager.setWP81HideSystemStatusBar(hidden)
-            applyWP81Fullscreen()
-        }
-        shell.settingsPage.onHideSystemNavBarChanged = { hidden ->
-            themeManager.setWP81HideSystemNavBar(hidden)
-            applyWP81Fullscreen()
-        }
-        // Nothing to lay out either way - the gesture reads the setting when it fires -
-        // but a panel that happens to be down while it is switched off should not stay
-        // down, which is the one thing this cannot leave to the next pull.
-        shell.settingsPage.setActionCenter(themeManager.getWP81ActionCenter())
-        shell.settingsPage.onActionCenterChanged = { enabled ->
-            themeManager.setWP81ActionCenter(enabled)
-            // The strip goes with it, and takes the panel down with itself if it happens
-            // to be open - see WP81Shell.setStatusBarShown.
-            applyWP81ActionCenter()
-        }
-        shell.settingsPage.onColumnsPicked = { columns ->
-            themeManager.setWP81Columns(columns)
-            shell.startScreen.columns = columns
-            shell.folderPage.contents.columns = columns
-        }
-        // Written to the same key Display Properties uses, so the answer is the launcher's
-        // rather than each shell's. See openUrlShortcut.
-        shell.settingsPage.setOpenLinksInIe(isOpenUrlsInIeEnabled())
-        shell.settingsPage.onOpenLinksInIeChanged = { enabled ->
-            getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit {
-                putBoolean(KEY_OPEN_URLS_IN_IE, enabled)
-            }
-        }
-        // Where the rest of the phone's links go. Read from the system rather than kept
-        // here - see isDefaultBrowser - and asked again when the user comes back from
-        // Android's own prompt.
-        shell.settingsPage.setDefaultBrowser(isDefaultBrowser())
-        shell.settingsPage.onDefaultBrowser = { requestDefaultBrowser() }
-        // Read from the phone in the same way, and for the same reason: it is granted and
-        // revoked on Android's own screen, so the row can only report what it finds.
-        // No launcher-theme row: this app is the Windows Phone shell and nothing else.
-        // The desktop themes it used to offer live in the other launcher now, and a row
-        // that switched to one of them would be switching to a shell that is not here.
-        // What the apps are wearing. The row opens the list of installed packs; the switch
-        // under it decides whether the answer reaches Start as well as the app list.
-        shell.settingsPage.onIconPack = { anchorY -> showIconPackChooser(anchorY) }
-        shell.settingsPage.setStylizeIcons(themeManager.getWP81StylizeIcons())
-        shell.settingsPage.onStylizeIconsChanged = { on ->
-            themeManager.setWP81StylizeIcons(on)
-            wp81IconProvider.stylize = on
-            applyWP81IconStyleChange()
-        }
-        shell.settingsPage.onIconsPageOpened = { loadWP81IconsPage() }
-        shell.settingsPage.placeIcon = { view, d, key, box, glyph ->
-            wp81IconProvider.placeInk(view, d, key, box, glyph)
-        }
-        shell.settingsPage.onIconAppTapped = { pkg, label, anchorY ->
-            showWP81IconAppMenu(pkg, label, anchorY)
-        }
-        shell.settingsPage.onIconPackOnTilesChanged = { onTiles ->
-            themeManager.setWP81IconPackOnTiles(onTiles)
-            commitIconPack()
-        }
-        // How the app list opens. Held on the shell as well as in preferences because the
-        // swipe reads it as the finger moves - see WP81Shell.searchOnAppListOpen - and a
-        // gesture is no place to be opening a preference file.
-        shell.searchOnAppListOpen = themeManager.getWP81AppListSearchFocus()
-        shell.settingsPage.setAppListSearchFocus(shell.searchOnAppListOpen)
-        shell.settingsPage.onAppListSearchFocusChanged = { focus ->
-            themeManager.setWP81AppListSearchFocus(focus)
-            shell.searchOnAppListOpen = focus
-        }
-        // What the Photos tile turns through. Forced, because the roll is read with the
-        // answer in hand rather than filtered afterwards - see PhotoFeed.recent - so the
-        // run of pictures the tile is holding was gathered under the old one.
-        shell.settingsPage.setPhotoTileVideos(themeManager.getWP81PhotoTileVideos())
-        shell.settingsPage.onPhotoTileVideosChanged = { show ->
-            themeManager.setWP81PhotoTileVideos(show)
-            refreshWP81Photos(force = true)
-        }
-        shell.settingsPage.onBrowse = {
-            setPendingImagePick(PICK_TARGET_WP81_BACKGROUND)
-            imagePickerLauncher.launch("image/*")
-        }
-        shell.settingsPage.onWallpaperLongPress = { source, anchorY ->
-            showWP81WallpaperMenu(source, anchorY)
-        }
-        // Backup. The two dates are read from preferences here and refreshed after every
-        // successful transfer; see refreshWP81BackupRows.
-        refreshWP81BackupRows()
-        shell.settingsPage.onBackUpToDrive = { backUpToDrive() }
-        shell.settingsPage.onBackUpToFile = { backUpToFile() }
-        shell.settingsPage.onRestoreFromDrive = { restoreFromDrive() }
-        shell.settingsPage.onRestoreFromFile = { restoreFromFile() }
-        shell.settingsPage.onSaveStartStyle = { saveStartStyle() }
-        shell.settingsPage.onLoadStartStyle = { loadStartStyle() }
-        shell.settingsPage.onShareStartStyle = {
-            saveDesktopIcons()
-            shareInBackground("Start style", StartStyle.fileName()) { StartStyle.snapshot(this) }
-        }
-        shell.settingsPage.onShareBackup = {
-            saveDesktopIcons()
-            shareInBackground("Backup", SettingsBackup.fileName()) { SettingsBackup.snapshot(this) }
-        }
-        shell.settingsPage.onAutoBackupChanged = { on -> setAutoBackup(on) }
-    }
-
-    // ---- backup and restore -----------------------------------------------------------
-
-    /** Tells the backup rows when each destination was last written to. */
-    private fun refreshWP81BackupRows() {
-        val page = wp81Shell?.settingsPage ?: return
-        page.setBackupTimes(
-            themeManager.getWP81LastDriveBackup(),
-            themeManager.getWP81LastFileBackup()
-        )
-        page.setAutoBackup(themeManager.getWP81AutoBackup())
-    }
-
-    /**
-     * The daily backup being switched on or off.
-     *
-     * Switched on, it makes a copy there and then rather than waiting for tomorrow. Two
-     * reasons: the phone gets a backup at the moment its owner asked to be backed up, which
-     * is what they think they just did - and it is the only way the switch can report
-     * anything, since an automatic run says nothing in the shade. The date under "back up
-     * to google drive" moving to just now is the answer.
-     *
-     * It goes through [backUpToDrive], which is also what signs the user in if there is no
-     * account yet: turning the switch on with nothing signed in opens Google's screen and
-     * makes the first copy on the way back. See [driveSignInLauncher].
-     */
-    private fun setAutoBackup(on: Boolean) {
-        themeManager.setWP81AutoBackup(on)
-        if (!on) return
-        if (!googleDrive.isSignedIn()) {
-            // Not through backUpToDrive, which would ask for the sign-in under its own
-            // action: what happens if the user backs out of Google's screen is the whole
-            // difference between the two. See [DRIVE_ACTION_AUTO_BACKUP].
-            setPendingDriveAction(DRIVE_ACTION_AUTO_BACKUP)
-            signInToDrive()
-            return
-        }
-        backUpToDrive()
-    }
-
-    /**
-     * Puts the daily-backup switch back off, for a sign-in that never happened.
-     *
-     * The switch is flipped before Google's screen opens - it has to be, since that screen
-     * can take the launcher's own process down behind it - so a user who backs out of it
-     * would otherwise come home to a switch claiming a daily backup that has no account to
-     * be made with. This is what springs it back: the setting goes off, which takes the
-     * booking down with it, and the page is re-read so the switch on screen follows.
-     */
-    private fun abandonAutoBackup() {
-        themeManager.setWP81AutoBackup(false)
-        refreshWP81BackupRows()
-    }
-
-    /**
-     * Writes a backup to the user's Google Drive, signing them in first if need be.
-     *
-     * Signing in is a screen from another app, so it cannot be waited on - the tap that
-     * wanted a backup is recorded, and the sign-in launcher picks this up again on the way
-     * back. See [driveSignInLauncher].
-     */
-    private fun backUpToDrive() {
-        if (!googleDrive.isSignedIn()) {
-            setPendingDriveAction(DRIVE_ACTION_BACKUP)
-            signInToDrive()
-            return
-        }
-        showNotification("Google Drive", "Backing up your settings...")
-        Thread {
-            val failure = try {
-                googleDrive.upload(SettingsBackup.snapshot(this))
-                null
-            } catch (e: Exception) {
-                Log.e("MainActivity", "Could not back up to Drive", e)
-                e.message ?: "Drive would not take the file"
-            }
-            runOnUiThread {
-                if (failure == null) {
-                    themeManager.setWP81LastDriveBackup(System.currentTimeMillis())
-                    // A copy is a copy, however it was asked for: the next automatic one is
-                    // a day after this, not a day after whenever it was last booked.
-                    AutoBackup.sync(this)
-                    refreshWP81BackupRows()
-                    // Named, because a phone can have more than one Google account on it
-                    // and "backed up" is worth nothing to somebody who cannot tell which
-                    // of them is holding the copy.
-                    val account = googleDrive.accountEmail()
-                    showNotification(
-                        "Google Drive",
-                        if (account != null) "Your settings were backed up to $account"
-                        else "Your settings were backed up"
-                    )
-                } else {
-                    showNotification("Google Drive", "Could not back up: $failure")
-                }
-            }
-        }.start()
-    }
-
-    /**
-     * Asks where to put a backup file, and writes it there.
-     *
-     * The system's own document picker rather than a path of this app's choosing, so the
-     * file lands wherever the user keeps things - their own Drive, a memory card, whatever
-     * cloud they have - and the launcher needs no storage permission to put it there.
-     */
-    private fun backUpToFile() {
-        try {
-            backupExportLauncher.launch(SettingsBackup.fileName())
-        } catch (e: Exception) {
-            Log.e("MainActivity", "No document picker to save a backup with", e)
-            showNotification("Backup", "This phone has nowhere to save the file")
-        }
-    }
-
-    /** Builds a settings file off the main thread, then offers it to the share sheet. */
-    private fun shareInBackground(what: String, fileName: String, build: () -> String) {
-        Thread {
-            val json = try {
-                build()
-            } catch (e: Exception) {
-                Log.e("MainActivity", "Could not build $what to share", e)
-                null
-            }
-            runOnUiThread {
-                if (json == null) {
-                    showNotification(what, "That could not be put together")
-                    return@runOnUiThread
-                }
-                try {
-                    ShareFile.share(this, fileName, json, "share ${what.lowercase()}")
-                } catch (e: Exception) {
-                    Log.e("MainActivity", "Could not share $what", e)
-                    showNotification(what, "Nothing on this phone can take the file")
-                }
-            }
-        }.start()
-    }
-
-    private fun saveStartStyle() {
-        try {
-            startStyleExportLauncher.launch(StartStyle.fileName())
-        } catch (e: Exception) {
-            Log.e("MainActivity", "No document picker to save a Start style with", e)
-            showNotification("Start style", "This phone has nowhere to save the file")
-        }
-    }
-
-    private fun loadStartStyle() {
-        try {
-            startStyleImportLauncher.launch(arrayOf(BACKUP_MIME, "text/plain", "*/*"))
-        } catch (e: Exception) {
-            Log.e("MainActivity", "No document picker to open a Start style with", e)
-            showNotification("Start style", "This phone has nowhere to open the file from")
-        }
-    }
-
-    /**
-     * Asks before a Start style replaces the tiles, then rebuilds the shell on top of it -
-     * the same restart a full restore does, because the tile wall, palette and icons were
-     * all built from the settings that have just changed.
-     */
-    private fun confirmStartStyle(json: String) {
-        val shell = wp81Shell ?: run {
-            showNotification("Start style", "Try again once the launcher has finished starting")
-            return
-        }
-        shell.inputDialog.confirm(
-            "load start style",
-            "Your tiles, their layout, colours, accent, background and icons will be " +
-                "replaced with the ones in this file. Nothing else changes.",
-            "load"
-        ) {
-            try {
-                StartStyle.apply(this, json)
-            } catch (e: Exception) {
-                Log.e("MainActivity", "Could not apply the Start style", e)
-                showNotification("Start style", e.message ?: "That file could not be used")
-                return@confirm
-            }
-            getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit {
-                putString(KEY_RESTORE_ANNOUNCE, "that start style")
-            }
-            recreate()
-        }
-    }
 
     /** Fetches the backup on the user's Drive and asks before putting it back. */
-    private fun restoreFromDrive() {
+    internal fun restoreFromDrive() {
         if (!googleDrive.isSignedIn()) {
             setPendingDriveAction(DRIVE_ACTION_RESTORE)
             signInToDrive()
@@ -10965,7 +10337,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     }
 
     /** Asks for a backup file, then asks before putting it back. */
-    private fun restoreFromFile() {
+    internal fun restoreFromFile() {
         try {
             // Not only application/json: a backup that has been through a cloud drive or a
             // messaging app routinely comes back as text/plain or with no type at all, and
@@ -10977,7 +10349,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         }
     }
 
-    private fun signInToDrive() {
+    internal fun signInToDrive() {
         try {
             driveSignInLauncher.launch(googleDrive.signInIntent())
         } catch (e: Exception) {
@@ -10989,7 +10361,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         }
     }
 
-    private fun setPendingDriveAction(action: String) {
+    internal fun setPendingDriveAction(action: String) {
         getSharedPreferences(PREFS_NAME, MODE_PRIVATE).edit {
             putString(KEY_PENDING_DRIVE_ACTION, action)
         }
@@ -11092,7 +10464,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * Start itself is not on the list. Tapping the wallpaper already does that, and a
      * command list that repeats the tap is a list with a wasted line on it.
      */
-    private fun showWP81WallpaperMenu(source: String, anchorY: Float) {
+    internal fun showWP81WallpaperMenu(source: String, anchorY: Float) {
         val shell = wp81Shell ?: return
         shell.contextMenu.show(
             "wallpaper",
@@ -11216,7 +10588,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             ?.let { Uri.fromFile(it).toString() }
 
     /** The longest edge a square of the settings strip draws. See WP81SettingsView. */
-    private fun wp81StripPreviewPx(): Int =
+    internal fun wp81StripPreviewPx(): Int =
         (WP81_STRIP_TILE_DP * resources.displayMetrics.density).toInt()
 
     /**
@@ -11227,7 +10599,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * WP81SettingsView.setCustomBackground - which is also the only place the user can see
      * the wallpaper they chose themselves at all.
      */
-    private fun refreshWP81CustomBackground() {
+    internal fun refreshWP81CustomBackground() {
         val shell = wp81Shell ?: return
         val path = wp81CustomBackgroundPath()
         if (path == null) {
@@ -11275,7 +10647,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * responsive and the result catches up. Requests are generation-stamped so a slow one
      * cannot overwrite a newer result.
      */
-    private fun refreshWP81Blur() {
+    internal fun refreshWP81Blur() {
         val shell = wp81Shell ?: return
         val source = wp81BackgroundBitmap
         val amount = themeManager.getWP81StartBackgroundBlur()
@@ -11328,14 +10700,14 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
 
     /** Offers the settings page's blur slider, for a background that is actually set. */
     /** Pushes the numbers-or-dots setting onto the wall, and onto an open folder page. */
-    private fun applyWP81TileCounts() {
+    internal fun applyWP81TileCounts() {
         val shell = wp81Shell ?: return
         val enabled = themeManager.getWP81TileCounts()
         shell.startScreen.countsEnabled = enabled
         shell.folderPage.contents.countsEnabled = enabled
     }
 
-    private fun refreshWP81BackgroundControls() {
+    internal fun refreshWP81BackgroundControls() {
         val shell = wp81Shell ?: return
         shell.settingsPage.setTileControls(
             themeManager.getWP81TileCounts(), themeManager.getWP81Columns())
@@ -11356,7 +10728,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * downsamples to roughly screen size - a full-resolution camera photo is many times
      * more pixels than the tiles will ever show.
      */
-    private fun applyWP81StartBackground() {
+    internal fun applyWP81StartBackground() {
         val shell = wp81Shell ?: return
         val source = themeManager.getWP81StartBackground()
         val focusX = themeManager.getWP81StartBackgroundFocusX()
@@ -11451,363 +10823,8 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     }
 
     /** The folder page currently open, if any. */
-    private var wp81OpenFolderId: String? = null
+    internal var wp81OpenFolderId: String? = null
 
-    /**
-     * Sends the user to the app list to choose something to put in the open folder.
-     *
-     * The list doubles as a picker rather than getting a near-identical screen of its own -
-     * see AppListView.onPick.
-     */
-    private fun addAppToOpenWP81Folder() {
-        val shell = wp81Shell ?: return
-        val folderId = wp81OpenFolderId ?: return
-        shell.openAppPicker(onCancel = { reopenWP81Folder(folderId) }) { app ->
-            // A copy, wherever else that app already is. Putting something in a folder
-            // used to take it out of everywhere else - the tile on Start went dark the
-            // moment it was filed - which made a folder somewhere to hide things rather
-            // than somewhere to also keep them. See [pinWP81Tile].
-            desktopIcons.add(
-                DesktopIcon(
-                    name = app.name,
-                    packageName = app.packageName,
-                    icon = app.icon,
-                    x = 0f,
-                    y = 0f,
-                    id = newIconId(app.packageName),
-                    type = IconType.APP,
-                    parentFolderId = folderId,
-                    tileSize = rocks.gorjan.gokixp.wp81.TileSize.MEDIUM.name
-                )
-            )
-            saveDesktopIcons()
-            refreshWP81Tiles()
-            reopenWP81Folder(folderId)
-            showNotification("Added to folder", app.name)
-        }
-    }
-
-    /**
-     * Gives the tiles inside a folder the same behaviour they have on Start.
-     *
-     * Rewired per folder because the callbacks close over which folder is open - what
-     * "unpin" and "reorder" mean depends on it.
-     */
-    private fun wireWP81FolderContents(shell: rocks.gorjan.gokixp.wp81.WP81Shell, folderId: String) {
-        val contents = shell.folderPage.contents
-        contents.onLaunch = { child -> launchWP81Tile(child) }
-        contents.onEditModeChanged = { shell.refreshNavMode() }
-        contents.onTilesChanged = { tiles -> persistWP81FolderTiles(folderId, tiles) }
-        // Inside a folder the same handle means "take it out of here", which for a folder
-        // is a deletion rather than an unpinning - see removeSelectedFromWP81Folder.
-        contents.onTileUnpin = { removeSelectedFromWP81Folder() }
-        // Wired before the page is filled, so its tiles are built knowing it too.
-        contents.countsEnabled = themeManager.getWP81TileCounts()
-        contents.tileColorsHidden = themeManager.getWP81HideTileColors()
-        contents.dimAllTiles = themeManager.getWP81DimAllTiles()
-        contents.dimAmount = themeManager.getWP81DimAmount()
-        contents.picturesHidden = themeManager.getWP81TilesWithoutPicture()
-        contents.columns = themeManager.getWP81Columns()
-        shell.folderPage.onBack = { shell.closeFolder() }
-    }
-
-    /**
-     * Writes size and order back onto the icons filed inside a folder.
-     *
-     * Kept separate from [persistWP81Tiles] because the two sweep different sets: that one
-     * treats an icon missing from the list as unpinned from Start, which for folder
-     * contents would delete every icon that merely lives somewhere else.
-     */
-    private fun persistWP81FolderTiles(
-        folderId: String,
-        tiles: List<rocks.gorjan.gokixp.wp81.Tile>
-    ) {
-        val byId = desktopIcons.associateBy { it.id }
-        tiles.sortedBy { it.index }.forEachIndexed { position, tile ->
-            byId[tile.id]?.let { icon ->
-                icon.wp81TileSize = tile.size.name
-                icon.wp81TileIndex = position
-            }
-        }
-        // Removing a tile from inside a folder deletes that icon, matching Start. Scoped to
-        // this folder's own children so nothing outside it is touched.
-        val keep = tiles.map { it.id }.toSet()
-        desktopIcons.removeAll { it.parentFolderId == folderId && it.id !in keep }
-        saveDesktopIcons()
-        // The folder's tile previews its apps in the order they are arranged inside it, so
-        // a rearrangement shows on the closed folder too.
-        buildWP81FolderPreviews()
-        wp81Shell?.let { shell ->
-            shell.startScreen.setFolderPreviews { tile -> wp81FolderPreviewFor(tile) }
-            shell.folderPage.setFolderPreviews { tile -> wp81FolderPreviewFor(tile) }
-        }
-    }
-
-    /**
-     * Deletes the selected tile from the folder it is in.
-     *
-     * The icon is removed outright rather than relocated to Start - a folder is where the
-     * user put it, and quietly moving it somewhere else means having to go and find it.
-     */
-    private fun removeSelectedFromWP81Folder() {
-        val tile = wp81Shell?.selectedTile() ?: return
-        removeWP81TileFromFolder(tile)
-    }
-
-    /**
-     * Takes one tile out of the folder it is filed in, wherever that folder is open.
-     *
-     * The folder it belongs to is read off the icon rather than from whichever surface is
-     * showing, because the two disagree: a folder opened into the wall never set the page's
-     * idea of what is open, so this used to return without doing anything - the reason a
-     * tile inside a folder could not be removed at all except from the folder page.
-     */
-    private fun removeWP81TileFromFolder(tile: rocks.gorjan.gokixp.wp81.Tile) {
-        val shell = wp81Shell ?: return
-        val icon = desktopIcons.firstOrNull { it.id == tile.id } ?: return
-        val folderId = icon.parentFolderId ?: return
-
-        // Which surface the folder is being looked into, read before the rebuild: the wall
-        // closes its own gap whenever it is rebuilt, so afterwards there is nothing to ask.
-        val onPage = shell.isFolderOpen() && wp81OpenFolderId == folderId
-        val inWall = shell.startScreen.openFolderId == folderId
-
-        removeIcons(iconIdsWithContents(icon))
-        saveDesktopIcons()
-
-        shell.exitEditModeEverywhere()
-        refreshWP81Tiles()
-
-        // Back where the user was, minus one tile. A folder with nothing left in it is
-        // closed instead: there is nothing to look into any more.
-        val empty = desktopIcons.none { it.parentFolderId == folderId }
-        when {
-            onPage && empty -> shell.closeFolder()
-            onPage -> reopenWP81Folder(folderId)
-            inWall && !empty -> shell.startScreen.tiles()
-                .firstOrNull { it.id == folderId }
-                ?.let { openWP81FolderInline(it) }
-        }
-        // No band announcing it: the tile leaving the folder is on screen as it happens,
-        // and a notice for something the user just watched themselves do is noise.
-    }
-
-    /** The sizes a whole folder can be set to at once. */
-    private fun showWP81FolderResizeMenu(folderId: String) {
-        val shell = wp81Shell ?: return
-        val sizes = listOf(
-            "mini" to rocks.gorjan.gokixp.wp81.TileSize.MINI,
-            "small" to rocks.gorjan.gokixp.wp81.TileSize.SMALL,
-            "medium" to rocks.gorjan.gokixp.wp81.TileSize.MEDIUM,
-            "wide" to rocks.gorjan.gokixp.wp81.TileSize.WIDE
-        )
-        shell.contextMenu.show(
-            "resize all tiles",
-            sizes.map { (label, size) ->
-                rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item(label) {
-                    resizeWP81FolderTiles(folderId, size)
-                }
-            },
-            shell.height * 0.45f
-        )
-    }
-
-    /**
-     * Sets every tile filed in a folder to one size, and puts the folder back on screen
-     * the way it was being looked at - on its page, opened into the wall, or shut.
-     */
-    private fun resizeWP81FolderTiles(folderId: String, size: rocks.gorjan.gokixp.wp81.TileSize) {
-        val shell = wp81Shell ?: return
-        val children = desktopIcons.filter { it.parentFolderId == folderId }
-        if (children.isEmpty()) return
-        val onPage = shell.isFolderOpen() && wp81OpenFolderId == folderId
-        val inWall = shell.startScreen.openFolderId == folderId
-
-        children.forEach { it.wp81TileSize = size.name }
-        saveDesktopIcons()
-
-        shell.exitEditModeEverywhere()
-        refreshWP81Tiles()
-        when {
-            onPage -> reopenWP81Folder(folderId)
-            inWall -> shell.startScreen.tiles()
-                .firstOrNull { it.id == folderId }
-                ?.let { openWP81FolderInline(it) }
-        }
-    }
-
-    /** Re-shows a folder page after its contents changed. */
-    private fun reopenWP81Folder(folderId: String) {
-        val icon = desktopIcons.firstOrNull { it.id == folderId } ?: return
-        val tile = rocks.gorjan.gokixp.wp81.Tile(
-            id = icon.id,
-            label = getCustomOrOriginalName(icon.packageName, icon.name),
-            packageName = icon.packageName,
-            size = rocks.gorjan.gokixp.wp81.TileSize.fromName(icon.wp81TileSize),
-            index = 0,
-            kind = rocks.gorjan.gokixp.wp81.Tile.Kind.FOLDER
-        )
-        openWP81Folder(tile)
-    }
-
-    /**
-     * Opens a folder as a Metro page rather than a Vista window.
-     *
-     * A folder is part of the shell, not a program: Solitaire and Internet Explorer are
-     * genuine windowed applications and keep their Vista chrome, but a folder browsing its
-     * own contents has no reason to leave the phone UI.
-     */
-    /**
-     * Opens a folder into the Start screen, in the gap under its own tile.
-     *
-     * The contents are built exactly as the folder page built them; what changed is where
-     * they are put. Nothing is pushed, nothing is navigated to, and the tile that was
-     * tapped stays where it is with the gap hanging off it.
-     */
-    private fun openWP81FolderInline(folder: rocks.gorjan.gokixp.wp81.Tile) {
-        val shell = wp81Shell ?: return
-        val contents = wp81FolderContents(folder.id)
-        if (contents.isEmpty()) {
-            showNotification(folder.label, "This folder is empty")
-            return
-        }
-        shell.startScreen.openFolder(
-            folder, contents, { child -> wp81ColorFor(child) }
-        ) { child -> wp81GlyphFor(child) }
-        refreshWP81Notifications()
-        // The band is a set of tiles that did not exist when the runs were last handed
-        // out, and a live tile filed in a folder is live: the forecast and the faces are
-        // asked for again so the folder opens onto them rather than onto blank squares.
-        refreshWP81LiveRuns()
-    }
-
-    /**
-     * Moves a tile into a folder, or back out onto Start.
-     *
-     * One field decides which of the two lists an icon is in, so this is a one-line change
-     * followed by a rebuild of everything that reads it. Rebuilding rather than patching:
-     * the wall repacks around the hole, the folder repacks around the arrival, and both of
-     * those are the packer's job rather than something to reproduce here.
-     */
-    private fun fileWP81Tile(
-        tile: rocks.gorjan.gokixp.wp81.Tile,
-        folderId: String?,
-        landed: Boolean
-    ) {
-        val icon = desktopIcons.firstOrNull { it.id == tile.id } ?: return
-        // A folder cannot be put inside itself, and a tile already where it is asked to go
-        // is a drop that changed nothing.
-        if (folderId == icon.id || icon.parentFolderId == folderId) return
-
-        val leaving = icon.parentFolderId
-        icon.parentFolderId = folderId
-        // [landed] means the tile is sitting in its new list's grid, in the place the user
-        // put it, and that grid writes down the order. A tile posted into a folder that
-        // was not open has no place in it yet, so it goes on the end.
-        // Put on the end of the list it is joining, in whichever way up the phone is being
-        // held: the other arrangement has its own idea of where things go and is not being
-        // looked at.
-        if (!landed) icon.wp81TileIndex = null
-        saveDesktopIcons()
-
-        // Nothing is rebuilt either way. The wall has already closed around the tile that
-        // left, and replacing every view on it would undo the movement the user has just
-        // watched. Only what reads the icons afresh has to be told.
-        refreshWP81Notifications()
-        buildWP81FolderPreviews()
-
-        if (leaving != null) discardWP81FolderIfEmpty(leaving)
-    }
-
-    /**
-     * Throws away a folder whose last tile has just been taken out of it.
-     *
-     * An empty folder is a tile that opens onto nothing. It was made by putting two things
-     * together, so taking both out again undoes the making - leaving the shell to be tidied
-     * up by hand would be asking the user to clear up after a gesture.
-     */
-    private fun discardWP81FolderIfEmpty(folderId: String) {
-        if (desktopIcons.any { it.parentFolderId == folderId }) return
-        val folder = desktopIcons.firstOrNull { it.id == folderId } ?: return
-        if (folder.type != IconType.FOLDER) return
-
-        // Whatever is on screen of it goes first: the gap belongs to a tile that is about
-        // to stop existing.
-        val start = wp81Shell?.startScreen
-        start?.closeFolder(animated = false)
-        desktopIcons.remove(folder)
-        saveDesktopIcons()
-        // Off the wall one tile at a time where it is on the wall, and the rest close
-        // around it. A folder is emptied in the middle of a drop, and rebuilding every
-        // tile there replaces the one the user has just watched land. The full pass is
-        // kept for a folder with no tile of its own on Start - one filed inside another
-        // folder - where there is nothing here to take off.
-        if (start?.unpinTile(folder.id) != true) refreshWP81Tiles()
-    }
-
-    /** The tiles filed inside a folder, in the order the folder keeps them. */
-    private fun wp81FolderContents(folderId: String): List<rocks.gorjan.gokixp.wp81.Tile> =
-        desktopIcons
-            .filter { it.parentFolderId == folderId }
-            .sortedWith(compareBy({ it.wp81TileIndex ?: Int.MAX_VALUE }, { it.name.lowercase() }))
-            .mapIndexed { i, icon ->
-                rocks.gorjan.gokixp.wp81.Tile(
-                    id = icon.id,
-                    label = icon.name.replace("\\n", " ").replace("\n", " "),
-                    packageName = icon.packageName,
-                    size = rocks.gorjan.gokixp.wp81.TileSize.fromName(icon.wp81TileSize),
-                    index = i,
-                    kind = wp81KindFor(icon)
-                )
-            }
-
-    private fun openWP81Folder(folder: rocks.gorjan.gokixp.wp81.Tile) {
-        val shell = wp81Shell ?: return
-        val contents = desktopIcons
-            .filter { it.parentFolderId == folder.id }
-            .sortedWith(compareBy({ it.wp81TileIndex ?: Int.MAX_VALUE }, { it.name.lowercase() }))
-            .mapIndexed { i, icon ->
-                rocks.gorjan.gokixp.wp81.Tile(
-                    id = icon.id,
-                    label = icon.name.replace("\\n", " ").replace("\n", " "),
-                    packageName = icon.packageName,
-                    size = rocks.gorjan.gokixp.wp81.TileSize.fromName(icon.wp81TileSize),
-                    index = i,
-                    kind = wp81KindFor(icon)
-                )
-            }
-        wp81OpenFolderId = folder.id
-        wireWP81FolderContents(shell, folder.id)
-        // Read fresh rather than from the per-rebuild cache: a tile is repainted in place
-        // without rebuilding the wall, so the cache can be a colour behind. Empty while
-        // colours are being held back for the wallpaper's sake - see wp81ColorFor.
-        val colors =
-            if (themeManager.getWP81HideTileColors()) emptyMap()
-            else themeManager.getWP81TileColors()
-        // A folder that was painted a colour hands it to everything inside: the page *is*
-        // the folder opened up, and a wall of accent tiles inside a green folder reads as
-        // having arrived somewhere else. A tile the user painted individually keeps its
-        // own - that was a deliberate choice about that app, and it outranks the folder's.
-        val folderColor = colors[folder.id]
-        shell.openFolder(
-            folder.label,
-            contents,
-            notifications = { child -> wp81NotificationsFor(child) },
-            tileColors = { child -> colors[child.id] ?: folderColor },
-            // The same four the wall is built from: a program's tile is live on this page
-            // as well, and a page is where a folder inside a folder is opened.
-            liveWidget = { child -> wp81LiveWidgetContent(child) },
-            widgetGlyphs = { child -> wp81WidgetGlyphFor(child) },
-            widgetBacks = { child -> wp81LiveWidgetBack(child) },
-            alarmMarks = { child -> wp81AlarmMarkFor(child) }
-        ) { child -> wp81GlyphFor(child) }
-        // A folder inside a folder previews its own contents too, and the page is on
-        // screen before the next notification pass comes round.
-        shell.folderPage.setFolderPreviews { child -> wp81FolderPreviewFor(child) }
-        // And the runs that arrive by kind rather than off the tile, for a page of tiles
-        // that did not exist when they were last handed out.
-        refreshWP81LiveRuns()
-    }
 
     /** Writes tile size and order back onto the desktop icons that back them. */
     /**
@@ -12000,7 +11017,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * Deliberately does not recreate the activity: unlike a theme switch, changing accent
      * is meant to be instant, and every WP8.1 surface repaints from the palette.
      */
-    private fun commitWP81Appearance(accent: Int, dark: Boolean) {
+    internal fun commitWP81Appearance(accent: Int, dark: Boolean) {
         val changed = accent != themeManager.getWP81Accent() || dark != themeManager.isWP81Dark()
         if (!changed) return
         // Read before the setting is written over, because only a change of *background*
@@ -12136,7 +11153,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * The strip is the one that decides - see [WP81NavBar.groundColour] - so the switch
      * that turns the accent on has one place to say so.
      */
-    private fun paintWP81NavBar() {
+    internal fun paintWP81NavBar() {
         val shell = wp81Shell ?: return
         // Hidden keys are not accented keys: with the strip gone the accent would be left
         // as a band of colour along the bottom of the wall with nothing on it, and the
@@ -12174,7 +11191,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * before either existed - Android's own status bar above, the wall directly beneath it,
      * and a pull-down that asks the system for its own shade.
      */
-    private fun applyWP81ActionCenter() {
+    internal fun applyWP81ActionCenter() {
         val shell = wp81Shell ?: return
         shell.setStatusBarShown(themeManager.getWP81ActionCenter())
         // The windows programs are drawn in are laid out against the strip by hand, so
@@ -12192,7 +11209,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         }
     }
 
-    private fun applyWP81NavBarVisibility() {
+    internal fun applyWP81NavBarVisibility() {
         val shell = wp81Shell ?: return
         shell.setNavBarStyle(themeManager.getWP81NavBarSize(), themeManager.getWP81NavBarThin())
         shell.setNavBarShown(!themeManager.getWP81HideNavBar())
@@ -12217,7 +11234,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * decides otherwise, and coming home from another app is not something that puts it
      * away again.
      */
-    private fun applyWP81Fullscreen() {
+    internal fun applyWP81Fullscreen() {
         val controller = WindowCompat.getInsetsController(window, window.decorView)
         controller.systemBarsBehavior =
             androidx.core.view.WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
@@ -12286,7 +11303,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * opened over the address book withdraws it, and closing that page offers it back. See
      * [rocks.gorjan.gokixp.wp81.WP81Searchable].
      */
-    private fun refreshWP81SearchOffer() {
+    internal fun refreshWP81SearchOffer() {
         val shell = wp81Shell ?: return
         val front = floatingWindowManager.getFrontVisibleWindow()?.windowIdentifier
         val program = openWP81Programs().firstOrNull { it.first == front }?.second
@@ -12392,7 +11409,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     /**
      * Creates a WindowsDialog with the correct theme from the start to avoid re-inflation
      */
-    private fun createThemedWindowsDialog(): WindowsDialog = WindowsDialog(this)
+    internal fun createThemedWindowsDialog(): WindowsDialog = WindowsDialog(this)
 
     /**
      * Shows a notification bubble with title and description
@@ -12402,7 +11419,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      *   leaves it up until it is tapped or flicked away, for something the user is meant to
      *   act on rather than merely notice.
      */
-    private fun showNotification(
+    internal fun showNotification(
         title: String,
         description: String,
         durationMs: Long = NOTIFICATION_DURATION_MS,

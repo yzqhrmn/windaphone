@@ -732,6 +732,7 @@ class WP81Shell(
     }
 
     fun closeSettings() {
+        settingsPage.endSearch()
         // The strip is set now rather than when the turn finishes: the keys belong to the
         // page the user is on their way to, not the one on its way out.
         settingsTransition.playOut()
@@ -860,6 +861,8 @@ class WP81Shell(
         // Already searching is not a reason to withhold it: the key then puts the cursor
         // back in the field it opened, which is what somebody pressing it again wants.
         Place.APP_LIST -> ({ appList.refreshSearchExtras(); appList.beginSearch() })
+        // Settings searches its own rows - see WP81SettingsView.beginSearch.
+        Place.SETTINGS -> ({ settingsPage.beginSearch() })
         else -> null
     }
 

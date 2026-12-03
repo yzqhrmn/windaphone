@@ -1665,6 +1665,11 @@ class TileView(
         get() = folderPreview?.contents.orEmpty()
 
     /** Back to the folder's first apps, as after turning the squares off. */
+    /** Lays the preview's squares out again, after the grid setting changes. */
+    fun refreshFolderGrid() {
+        applyFolderPreviewGrid()
+    }
+
     fun resetFolderPreview() {
         folderPreview?.reset()
     }
@@ -1726,6 +1731,11 @@ class TileView(
             2 -> 2
             3 -> 4
             else -> tall + 1
+        }.let { rows ->
+            // Half as many again when folders are set to the denser grid - three rows on a
+            // medium tile instead of two. Not on a one-row tile, whose single row of
+            // squares is already as small as an icon can usefully be.
+            if (FolderPreviewView.denseGrid && tall >= 2) rows * 3 / 2 else rows
         }
         // A half, a third, a quarter, a fifth: the name's share is one row's worth of the
         // tile plus itself.

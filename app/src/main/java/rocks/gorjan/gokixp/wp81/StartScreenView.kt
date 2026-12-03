@@ -30,6 +30,12 @@ class StartScreenView(
 
     var onLaunch: ((Tile) -> Unit)? = null
     var onTilesChanged: ((List<Tile>) -> Unit)? = null
+
+    /** A tile has been picked up to be dragged: the host notes the arrangement, for undo. */
+    var onDragBegan: (() -> Unit)? = null
+
+    /** The dragged tile has been let go, wherever it landed. */
+    var onDragEnded: (() -> Unit)? = null
     var onEditModeChanged: ((Boolean) -> Unit)? = null
 
     /** Pulled down while already at the top of Start. */
@@ -1782,6 +1788,7 @@ class StartScreenView(
         dragView = view
         forgetPendingReorder()
         dragStartedInBand = gridOf(view) !== grid
+        onDragBegan?.invoke()
         view.elevation = DRAG_ELEVATION
         view.animate().scaleX(DRAG_SCALE).scaleY(DRAG_SCALE).setDuration(120).start()
     }
@@ -2845,6 +2852,7 @@ class StartScreenView(
                 FoldKind.CREATE -> onTilesFoldered?.invoke(view.tile, folding.tile)
                 FoldKind.INTO -> absorbIntoFolder(view, folding, folding.tile.id)
             }
+            onDragEnded?.invoke()
             return
         }
         // Where the hand left it has the last word. Taken while the drag is still on, so
@@ -2887,6 +2895,7 @@ class StartScreenView(
         // Both lists were written down as the tile changed hands. commit() knows only one
         // of them, and which one it would pick is the one the tile is no longer in.
         if (!filed) commit()
+        onDragEnded?.invoke()
     }
 
     /**
@@ -3403,6 +3412,10 @@ class StartScreenView(
 
     /** Hands each folder tile the contents its preview is made of. */
     /** Every folder on this surface back to its first apps. */
+    fun refreshFolderGrids() {
+        forEachTileView { it.refreshFolderGrid() }
+    }
+
     fun resetFolderPreviews() {
         forEachTileView { it.resetFolderPreview() }
     }

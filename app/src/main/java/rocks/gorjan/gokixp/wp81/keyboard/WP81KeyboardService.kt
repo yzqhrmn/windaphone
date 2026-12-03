@@ -878,6 +878,7 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
         host?.hidePanel()
         refreshPalette()
         adoptSubtype()
+        recallLanguageFor(info?.packageName)
         applyEditorInfo(info)
         // Last, after the bar has been cleared and the field is known: an empty box with
         // something on the clipboard should be offering to paste it the moment it opens,
@@ -3147,6 +3148,32 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
         }
         val at = allowed.indexOfFirst { it.id == language.id }.coerceAtLeast(0)
         val next = allowed[(at + direction + allowed.size) % allowed.size]
+        switchLanguage(next)
+        // Remembered against the app being typed into, so it comes back in this language
+        // next time - see [recallLanguageFor].
+        currentInputEditorInfo?.packageName?.let { app ->
+            appLanguages().edit().putString(app, next.id).apply()
+        }
+    }
+
+    /** The language last picked in each app, by package name. Kept on this device only. */
+    private fun appLanguages() =
+        getSharedPreferences(APP_LANGUAGES_PREFS, android.content.Context.MODE_PRIVATE)
+
+    /**
+     * Switches to whichever language was last picked in [app], if one was and it is still
+     * turned on. An app nobody has switched language in keeps whatever the keyboard was on.
+     */
+    private fun recallLanguageFor(app: String?) {
+        if (app == null) return
+        val id = appLanguages().getString(app, null) ?: return
+        if (id == language.id) return
+        val next = KeyboardLanguages.enabled(themeManager).firstOrNull { it.id == id } ?: return
+        switchLanguage(next)
+    }
+
+    /** Lays the keyboard out as [next], and tells the system so it agrees. */
+    private fun switchLanguage(next: KeyboardLayout) {
         // Tell the system too, or the next showing reads the old subtype and switches back.
         try {
             val imm = getSystemService(InputMethodManager::class.java)
@@ -3193,6 +3220,9 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
      * device-local file this names, and one name shared beats two spellings of it.
      */
     internal companion object {
+        /** Which language was last used in which app. See [recallLanguageFor]. */
+        const val APP_LANGUAGES_PREFS = "wp81_keyboard_app_languages"
+
         /** The `>` row's tools, by id, with their icons. The order is the default one. */
         val TOOLS = linkedMapOf(
             "undo" to "appbar.undo.curve.svg",

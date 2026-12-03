@@ -532,6 +532,14 @@ class FolderPreviewView(
         @JvmStatic
         var turnsEnabled = true
 
+        /**
+         * More, smaller squares on folder tiles two rows deep or more: three rows of them
+         * on a medium folder rather than two. Set from the settings switch. See
+         * TileView.applyFolderPreviewGrid.
+         */
+        @JvmStatic
+        var denseGrid = false
+
         /** And how long the slide itself takes. */
         private const val SLIDE_MS = 460L
     }

@@ -144,6 +144,16 @@ class WP81SettingsView(
         folderTurnsRow.set(on)
     }
 
+    /** Fired when folder tiles are set to the 3-row grid of smaller squares, or back. */
+    var onFolderDenseChanged: ((Boolean) -> Unit)? = null
+
+    private val folderDenseRow =
+        SwitchRow("smaller squares on folder tiles (3x3)") { on -> onFolderDenseChanged?.invoke(on) }
+
+    fun setFolderDense(on: Boolean) {
+        folderDenseRow.set(on)
+    }
+
     /** Fired when the wall is set to a different number of columns. */
     var onColumnsPicked: ((Int) -> Unit)? = null
 
@@ -1062,6 +1072,7 @@ class WP81SettingsView(
         // shows the first ones in the order they were arranged inside it, and stays put.
         tiles.addView(sectionLabel("folders"), wide())
         tiles.addView(folderTurnsRow.view, wide())
+        tiles.addView(folderDenseRow.view, wide())
 
         // The row opens the list of installed packs; the switch under it decides whether
         // the answer reaches Start as well as the app list.
@@ -1325,6 +1336,165 @@ class WP81SettingsView(
         clipToPadding = false
     }
 
+    /** Each pivot page's scroller, by index, for search to look in. Null for none. */
+    private val pivotPageViews = mutableListOf<View?>()
+    private val pivotTitles = mutableListOf<String>()
+
+    // ------------------------------------------------------------ search
+
+    /** The search band and its results, while one is open. */
+    private var searchPanel: LinearLayout? = null
+
+    /** One setting search can find: its words, which page it is on, and its row. */
+    private class Found(val text: String, val page: Int, val view: View)
+
+    /**
+     * Every line of text on every page, gathered as the box opens rather than listed by
+     * hand, so a setting added later is findable without anyone remembering to say so.
+     */
+    private fun searchables(): List<Found> {
+        val found = mutableListOf<Found>()
+        for ((index, page) in pivotPageViews.withIndex()) {
+            page ?: continue
+            val seen = mutableSetOf<String>()
+            fun walk(v: View) {
+                if (v.visibility != VISIBLE) return
+                if (v is android.widget.EditText) return
+                if (v is TextView) {
+                    val text = v.text?.toString()?.trim().orEmpty()
+                    if (text.length in 2..80 && seen.add(text.lowercase())) {
+                        found += Found(text, index, v)
+                    }
+                }
+                if (v is android.view.ViewGroup) for (i in 0 until v.childCount) walk(v.getChildAt(i))
+            }
+            walk(page)
+        }
+        return found
+    }
+
+    /** Opens a box over the pages: type, and the settings with those words are listed. */
+    fun beginSearch() {
+        searchPanel?.let { panel ->
+            (panel.getChildAt(0) as? android.widget.EditText)?.let { showKeyboard(it) }
+            return
+        }
+        val all = searchables()
+        val panel = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(palette.background)
+            isClickable = true
+            setPadding(dp(24), dp(48), dp(24), 0)
+        }
+        val field = android.widget.EditText(context).apply {
+            hint = "search settings"
+            setTextColor(palette.foreground)
+            setHintTextColor(palette.inactive)
+            textSize = 22f
+            typeface = ResourcesCompat.getFont(context, R.font.segoeui_regular)
+            isSingleLine = true
+            imeOptions = android.view.inputmethod.EditorInfo.IME_ACTION_SEARCH
+            background = android.graphics.drawable.GradientDrawable().apply {
+                setColor(palette.foreground)
+            }
+            setTextColor(palette.background)
+            setHintTextColor(palette.inactive)
+            setPadding(dp(10), dp(8), dp(10), dp(8))
+        }
+        panel.addView(field, wide())
+        val results = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+        val scroll = ScrollView(context).apply {
+            isVerticalScrollBarEnabled = false
+            addView(results, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        }
+        panel.addView(scroll, LinearLayout.LayoutParams(LayoutParams.MATCH_PARENT, 0, 1f))
+
+        fun list(query: String) {
+            results.removeAllViews()
+            val q = query.trim().lowercase()
+            if (q.isEmpty()) return
+            val hits = all.filter { it.text.lowercase().contains(q) }
+                .sortedBy { if (it.text.lowercase().startsWith(q)) 0 else 1 }
+                .take(SEARCH_LIMIT)
+            if (hits.isEmpty()) {
+                results.addView(TextView(context).apply {
+                    text = "nothing found"
+                    setTextColor(palette.inactive)
+                    textSize = 16f
+                    setPadding(0, dp(16), 0, 0)
+                }, wide())
+                return
+            }
+            for (hit in hits) {
+                val where = pivotTitles.getOrNull(hit.page).orEmpty()
+                results.addView(LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
+                    setPadding(0, dp(12), 0, dp(4))
+                    addView(TextView(context).apply {
+                        text = hit.text
+                        setTextColor(palette.foreground)
+                        textSize = 20f
+                        typeface = ResourcesCompat.getFont(context, R.font.segoeui_regular)
+                    })
+                    addView(TextView(context).apply {
+                        text = where
+                        setTextColor(palette.accent)
+                        textSize = 13f
+                    })
+                    TiltEffect.apply(this)
+                    setOnClickListener { jumpTo(hit) }
+                }, wide())
+            }
+        }
+        field.addTextChangedListener(object : android.text.TextWatcher {
+            override fun beforeTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun onTextChanged(s: CharSequence?, a: Int, b: Int, c: Int) {}
+            override fun afterTextChanged(e: android.text.Editable?) = list(e?.toString().orEmpty())
+        })
+        addView(panel, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        searchPanel = panel
+        field.requestFocus()
+        showKeyboard(field)
+    }
+
+    private fun showKeyboard(field: View) {
+        field.post {
+            context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+                ?.showSoftInput(field, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        }
+    }
+
+    fun endSearch() {
+        val panel = searchPanel ?: return
+        searchPanel = null
+        context.getSystemService(android.view.inputmethod.InputMethodManager::class.java)
+            ?.hideSoftInputFromWindow(panel.windowToken, 0)
+        removeView(panel)
+    }
+
+    /** Closes the box, turns to the setting's page, scrolls it into view and flashes it. */
+    private fun jumpTo(hit: Found) {
+        endSearch()
+        pivot.goTo(hit.page, false)
+        pivotPages.getOrNull(hit.page)?.let { onCategoryShown(it) }
+        val scroller = pivotPageViews.getOrNull(hit.page) as? ScrollView ?: return
+        scroller.postDelayed({
+            // The row the words sit in, not the words alone: that is what reads as "here".
+            val row = (hit.view.parent as? View)?.takeIf { it !== scroller.getChildAt(0) } ?: hit.view
+            val rect = android.graphics.Rect()
+            row.getDrawingRect(rect)
+            try {
+                scroller.offsetDescendantRectToMyCoords(row, rect)
+            } catch (e: IllegalArgumentException) {
+                return@postDelayed
+            }
+            scroller.smoothScrollTo(0, (rect.top - dp(80)).coerceAtLeast(0))
+            val was = row.background
+            row.setBackgroundColor((palette.accent and 0x00FFFFFF) or 0x55000000)
+            row.postDelayed({ row.background = was }, FLASH_MS)
+        }, 120L)
+    }
+
     private fun buildPivot() {
         pivot.setTitle("settings")
         pivot.pivotStyle = true
@@ -1334,15 +1504,19 @@ class WP81SettingsView(
             Category.PERMISSIONS, Category.BACKUP,
         )
         for (c in order) {
-            if (c == null) {
+            val page = if (c == null) {
                 // The keyboard's settings are a pivot of their own; this page leads to it.
                 val col = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
                 detach(keyboardRow.view)
                 col.addView(keyboardRow.view, wide())
-                pivot.addPage("keyboard", pivotPage(col))
+                pivotPage(col)
             } else {
-                pivot.addPage(c.title, pivotPage(categoryColumn(c)))
+                pivotPage(categoryColumn(c))
             }
+            val title = c?.title ?: "keyboard"
+            pivot.addPage(title, page)
+            pivotPageViews += page
+            pivotTitles += title
             pivotPages += c
         }
         // The phone's own settings and about, on a last page of their own.
@@ -1351,7 +1525,8 @@ class WP81SettingsView(
         detach(aboutRow.view)
         more.addView(phoneSettingsRow.view, wide())
         more.addView(aboutRow.view, wide())
-        pivot.addPage("about", pivotPage(more))
+        pivot.addPage("about", pivotPage(more).also { pivotPageViews += it })
+        pivotTitles += "about"
         pivotPages += null
         pivot.onPageSettled = { index -> pivotPages.getOrNull(index)?.let { onCategoryShown(it) } }
         addView(pivot, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -1515,6 +1690,11 @@ class WP81SettingsView(
      * altogether - which is the host's to do. See WP81Shell.handleBack.
      */
     fun handleBack(): Boolean {
+        // The search box over the pages is the one thing inside settings back closes.
+        if (searchPanel != null) {
+            endSearch()
+            return true
+        }
         // A pivot has no page to back out of: back leaves settings.
         return false
         @Suppress("UNREACHABLE_CODE")
@@ -2319,6 +2499,7 @@ class WP81SettingsView(
         hideColorsRow.repaint()
         dimAllRow.repaint()
         folderTurnsRow.repaint()
+        folderDenseRow.repaint()
         openLinksRow.repaint()
         accentNavBarRow.repaint()
         hideNavBarRow.repaint()
@@ -2422,6 +2603,12 @@ class WP81SettingsView(
     }
 
     companion object {
+        /** How many settings a search lists at most. */
+        private const val SEARCH_LIMIT = 40
+
+        /** How long the setting jumped to stays lit. */
+        private const val FLASH_MS = 1200L
+
         /** Narrowest width, in dp, at which settings show list and page side by side. */
         private const val TWO_PANE_MIN_DP = 600
         private const val ACTIVE_SHIFT_DP = 14

@@ -27,6 +27,7 @@ import rocks.gorjan.gokixp.wp81.MetroChoiceRow
 import rocks.gorjan.gokixp.wp81.MetroPageHeader
 import rocks.gorjan.gokixp.wp81.MetroPageTransition
 import rocks.gorjan.gokixp.wp81.MetroPanorama
+import rocks.gorjan.gokixp.wp81.barredPage
 import rocks.gorjan.gokixp.wp81.TiltEffect
 import rocks.gorjan.gokixp.wp81.WP81ContextMenu
 import rocks.gorjan.gokixp.wp81.WP81Palette
@@ -132,21 +133,15 @@ class WeatherApp(
         daysColumn = sectionColumn()
         placesColumn = sectionColumn()
 
-        panorama.addPage("today", scroller(todayColumn))
-        panorama.addPage("this week", scroller(daysColumn))
-        panorama.addPage("places", scroller(placesColumn))
+        repeat(PAGE_COUNT) { bars.add(buildBar()) }
+        // Each section carries its own strip, which slides with it, and stops above it so
+        // the last line of a long forecast is reachable. See barredPage.
+        panorama.addPage("today", barredPage(context, scroller(todayColumn), bars[0], dp(PAGE_MARGIN_DP)))
+        panorama.addPage("this week", barredPage(context, scroller(daysColumn), bars[1], dp(PAGE_MARGIN_DP)))
+        panorama.addPage("places", barredPage(context, scroller(placesColumn), bars[2], dp(PAGE_MARGIN_DP)))
 
         column.addView(panorama, LinearLayout.LayoutParams(MATCH, 0, 1f))
         root.addView(column, FrameLayout.LayoutParams(MATCH, MATCH))
-
-        repeat(PAGE_COUNT) { page ->
-            val bar = buildBar()
-            bars.add(bar)
-            root.addView(bar, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM))
-        }
-        // The sections stop above the strip rather than running under it, so the last line
-        // of a long forecast is reachable instead of sitting behind the buttons.
-        column.setPadding(0, 0, 0, dp(MetroAppBar.HEIGHT_DP))
 
         panorama.onPageSettled = { index ->
             showBarFor(index)
@@ -211,7 +206,7 @@ class WeatherApp(
 
     private fun showBarFor(page: Int) {
         for ((index, bar) in bars.withIndex()) {
-            bar.visibility = if (index == page) View.VISIBLE else View.GONE
+            if (index != page) bar.closeMenu()
         }
     }
 

@@ -213,7 +213,10 @@ class PhoneApp(
             historyColumn.paddingBottom + dp(MetroAppBar.HEIGHT_DP)
         )
         contactsPage.setPadding(0, 0, 0, dp(MetroAppBar.HEIGHT_DP))
-        panorama.onPageSettled = { index -> showBarFor(index) }
+        panorama.onPageSettled = { index ->
+            showBarFor(index)
+            if (index == PAGE_HISTORY) markHistorySeen()
+        }
         showBarFor(-1)
 
         // The jump grid measures itself against the whole display, because that is what it
@@ -248,6 +251,7 @@ class PhoneApp(
             else -> panorama.goTo(PAGE_FAVOURITES, animated = false)
         }
         showBarFor(panorama.currentPage())
+        if (panorama.currentPage() == PAGE_HISTORY) markHistorySeen()
 
         refresh()
         return root
@@ -286,21 +290,8 @@ class PhoneApp(
      * so it runs the width of the screen. Hidden while the page rests beside the one on
      * screen: pulled out that far, it would otherwise reach a sliver onto the screen.
      */
-    private fun barredPage(content: View, bar: MetroAppBar): View {
-        val page = object : FrameLayout(context) {
-            override fun setTranslationX(translationX: Float) {
-                super.setTranslationX(translationX)
-                val step = (parent as? View)?.width ?: 0
-                alpha = if (step > 0 && kotlin.math.abs(translationX) >= step * 0.97f) 0f else 1f
-            }
-        }
-        page.clipChildren = false
-        page.addView(content, FrameLayout.LayoutParams(MATCH, MATCH))
-        page.addView(bar, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM).apply {
-            marginStart = -dp(PAGE_MARGIN_DP)
-        })
-        return page
-    }
+    private fun barredPage(content: View, bar: MetroAppBar): View =
+        rocks.gorjan.gokixp.wp81.barredPage(context, content, bar, dp(PAGE_MARGIN_DP), roomForBar = false)
 
     /** The history's strip: clearing it, and the program's menu. */
     private fun buildHistoryBar(): MetroAppBar = MetroAppBar(context, palette).apply {
@@ -340,6 +331,15 @@ class PhoneApp(
                             arrayOf(android.Manifest.permission.BLUETOOTH_CONNECT))
                     })
                 }
+                if (onHistory) {
+                    // One kind of call at a time, or all of them again.
+                    for (kind in PhoneHistory.Direction.values()) {
+                        if (kind != historyFilter) {
+                            add(MetroAppBar.Item("show ${filterLabel(kind)} only") { setHistoryFilter(kind) })
+                        }
+                    }
+                    if (historyFilter != null) add(MetroAppBar.Item("show all") { setHistoryFilter(null) })
+                }
                 if (onHistory && history.isNotEmpty()) {
                     add(MetroAppBar.Item("delete all") { confirmClearHistory() })
                 }
@@ -361,8 +361,53 @@ class PhoneApp(
      * the contacts from inside the keypad would be an exit dressed as a filter. Cortana has
      * it back until they come out. See [rocks.gorjan.gokixp.wp81.WP81Searchable].
      */
+    // ---------------------------------------------------------------- a guest page
+
+    /**
+     * Another program's pages, put up inside this window: People's card and editor.
+     *
+     * Somebody's card is People's page, but opening it used to mean a second window that
+     * Phone could not be got back to from. The host builds People and hands its view over;
+     * it lies over the panorama until People says its errand is over or back runs out of
+     * pages inside it, and then the window is Phone's again.
+     */
+    private var guest: View? = null
+    private var guestBack: (() -> Boolean)? = null
+    private var guestClosed: (() -> Unit)? = null
+
+    fun showGuest(view: View, onBack: () -> Boolean, onClosed: () -> Unit) {
+        closeGuest()
+        guest = view
+        guestBack = onBack
+        guestClosed = onClosed
+        (view.parent as? android.view.ViewGroup)?.removeView(view)
+        root.addView(view, FrameLayout.LayoutParams(MATCH, MATCH))
+        onSearchOfferChanged?.invoke()
+    }
+
+    fun closeGuest() {
+        val view = guest ?: return
+        guest = null
+        guestBack = null
+        val closed = guestClosed
+        guestClosed = null
+        root.removeView(view)
+        onSearchOfferChanged?.invoke()
+        closed?.invoke()
+        // Somebody may have been saved, starred or renamed in there.
+        refresh()
+    }
+
+    override fun handleBack(): Boolean {
+        if (guest != null) {
+            if (guestBack?.invoke() != true) closeGuest()
+            return true
+        }
+        return super.handleBack()
+    }
+
     override fun searchAction(): (() -> Unit)? =
-        if (overlays.isNotEmpty()) null
+        if (overlays.isNotEmpty() || guest != null) null
         else ({ showContacts(search = true) })
 
     /**
@@ -475,6 +520,65 @@ class PhoneApp(
         contactsPage.setContacts(contacts)
     }
 
+    /** Which kind of call the history is narrowed to, or null for all of them. */
+    private var historyFilter: PhoneHistory.Direction? = null
+
+    private fun filterLabel(kind: PhoneHistory.Direction): String = when (kind) {
+        PhoneHistory.Direction.MISSED -> "missed"
+        PhoneHistory.Direction.INCOMING -> "incoming"
+        PhoneHistory.Direction.OUTGOING -> "outgoing"
+    }
+
+    private fun setHistoryFilter(kind: PhoneHistory.Direction?) {
+        historyFilter = kind
+        bindHistory()
+        if (::panorama.isInitialized && panorama.currentPage() != PAGE_HISTORY) {
+            panorama.goTo(PAGE_HISTORY, animated = true)
+        }
+    }
+
+    /**
+     * The calls missed since the history section was last on screen - each one, not each
+     * row, so three missed from one number count three.
+     */
+    private fun unseenMissed(): Int {
+        val prefs = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
+        // Never looked at yet: the calls already in the log are old news, not a badge of
+        // every missed call the phone has ever had.
+        if (!prefs.contains(KEY_HISTORY_SEEN)) {
+            prefs.edit().putLong(KEY_HISTORY_SEEN, System.currentTimeMillis()).apply()
+            return 0
+        }
+        val seen = prefs.getLong(KEY_HISTORY_SEEN, 0L)
+        return history.filter { it.direction == PhoneHistory.Direction.MISSED }.sumOf { entry ->
+            if (entry.calls.isEmpty()) (if (entry.at > seen) 1 else 0)
+            else entry.calls.count { it.at > seen }
+        }
+    }
+
+    /** The count of unseen missed calls beside "history", in the missed calls' red. */
+    private fun showMissedBadge() {
+        if (!::panorama.isInitialized) return
+        val missed = unseenMissed()
+        if (missed <= 0) {
+            panorama.setPageTitle(PAGE_HISTORY, "history")
+            return
+        }
+        val count = " $missed"
+        val text = android.text.SpannableString("history$count").apply {
+            setSpan(android.text.style.ForegroundColorSpan(MISSED_RED),
+                length - count.length, length, android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE)
+        }
+        panorama.setPageTitle(PAGE_HISTORY, text)
+    }
+
+    /** The history has been looked at: whatever was missed before now is no longer news. */
+    private fun markHistorySeen() {
+        context.getSharedPreferences(PREFS, Context.MODE_PRIVATE).edit()
+            .putLong(KEY_HISTORY_SEEN, System.currentTimeMillis()).apply()
+        showMissedBadge()
+    }
+
     private fun readHistory() {
         if (!PhoneHistory.hasAccess(context)) {
             history = emptyList()
@@ -486,6 +590,9 @@ class PhoneApp(
             history = result.entries
             historyFailed = result.failed
             bindHistory()
+            // Somebody standing on the history as a call is missed has seen it.
+            if (panorama.currentPage() == PAGE_HISTORY && root.isShown) markHistorySeen()
+            else showMissedBadge()
         }
     }
 
@@ -662,8 +769,18 @@ class PhoneApp(
             historyColumn.addView(note("no calls yet"), wide())
             return
         }
+        val shown = historyFilter?.let { only -> history.filter { it.direction == only } } ?: history
+        historyFilter?.let { only ->
+            historyColumn.addView(
+                note("${filterLabel(only)} calls only.  tap to show all") { setHistoryFilter(null) },
+                wide())
+        }
+        if (shown.isEmpty()) {
+            historyColumn.addView(note("no ${filterLabel(historyFilter!!)} calls"), wide())
+            return
+        }
         pendingCalls.clear()
-        pendingCalls.addAll(history)
+        pendingCalls.addAll(shown)
         extendHistory()
         // Built down as far as the open row, if it was further than one screenful: short of
         // that the page would be shorter than where it was scrolled to, and jump.
@@ -1704,6 +1821,7 @@ class PhoneApp(
         const val PREFS = "taskbar_widget_prefs"
         const val DELETE_ICON = "$ICON_DIR/appbar.delete.svg"
         const val KEY_START_PAGE = "wp81_phone_start_page"
+        const val KEY_HISTORY_SEEN = "wp81_phone_history_seen_at"
         const val KEY_SPEED_DIAL = "wp81_phone_speed_dial_"
         const val START_FAVOURITES = "favourites"
         const val START_HISTORY = "history"

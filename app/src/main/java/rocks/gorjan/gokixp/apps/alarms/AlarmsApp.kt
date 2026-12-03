@@ -27,6 +27,7 @@ import rocks.gorjan.gokixp.wp81.MetroLoopSelector
 import rocks.gorjan.gokixp.wp81.MetroPageHeader
 import rocks.gorjan.gokixp.wp81.MetroPageTransition
 import rocks.gorjan.gokixp.wp81.MetroPanorama
+import rocks.gorjan.gokixp.wp81.barredPage
 import rocks.gorjan.gokixp.wp81.MetroToggle
 import rocks.gorjan.gokixp.wp81.SvgIcon
 import rocks.gorjan.gokixp.wp81.TiltEffect
@@ -133,24 +134,20 @@ class AlarmsApp(
         }
         panorama.setTitle("alarms & tasks")
 
-        panorama.addPage("alarms", alarmsPage())
-        panorama.addPage("tasks", tasksPage())
-        panorama.addPage("stopwatch", stopwatchPage())
-        panorama.addPage("countdown", countdownPage())
-
-        column.addView(panorama, LinearLayout.LayoutParams(MATCH, 0, 1f))
-        root.addView(column, FrameLayout.LayoutParams(MATCH, MATCH))
-
         bars.add(alarmsBar())
         bars.add(tasksBar())
         bars.add(stopwatchBar())
         bars.add(countdownBar())
-        for (bar in bars) {
-            root.addView(bar, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM))
-        }
-        // The sections stop above the strip rather than running under it, so the last
-        // alarm in a long list is reachable instead of sitting behind the buttons.
-        column.setPadding(0, 0, 0, dp(MetroAppBar.HEIGHT_DP))
+        // Each section carries its own strip, which slides with it, and stops above it so
+        // the last alarm in a long list is reachable. See barredPage.
+        val inset = dp(PAGE_MARGIN_DP)
+        panorama.addPage("alarms", barredPage(context, alarmsPage(), bars[0], inset))
+        panorama.addPage("tasks", barredPage(context, tasksPage(), bars[1], inset))
+        panorama.addPage("stopwatch", barredPage(context, stopwatchPage(), bars[2], inset))
+        panorama.addPage("countdown", barredPage(context, countdownPage(), bars[3], inset))
+
+        column.addView(panorama, LinearLayout.LayoutParams(MATCH, 0, 1f))
+        root.addView(column, FrameLayout.LayoutParams(MATCH, MATCH))
 
         panorama.onPageSettled = { index ->
             showBarFor(index)
@@ -195,7 +192,6 @@ class AlarmsApp(
     private fun showBarFor(page: Int) {
         for ((index, bar) in bars.withIndex()) {
             if (index != page) bar.closeMenu()
-            bar.visibility = if (index == page) View.VISIBLE else View.GONE
         }
     }
 
