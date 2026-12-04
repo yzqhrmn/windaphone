@@ -4,7 +4,6 @@ import android.animation.ValueAnimator
 import android.annotation.SuppressLint
 import android.content.Context
 import android.graphics.Canvas
-import android.graphics.Color
 import android.graphics.Paint
 import android.view.View
 import android.view.animation.DecelerateInterpolator
@@ -133,8 +132,10 @@ class MetroToggle(
         val barW = dp(BAR_W_DP).toFloat()
         val runway = trackW - inset * 2f - barW
         val barLeft = left + inset + runway * travel
+        // The theme's ink in both states, as the phone drew it: white under dark, black
+        // under light, on the accent once it is on.
         ink.style = Paint.Style.FILL
-        ink.color = blend(palette.foreground, Color.WHITE, travel)
+        ink.color = palette.foreground
         canvas.drawRect(barLeft, top + inset, barLeft + barW, top + trackH - inset, ink)
     }
 

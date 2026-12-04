@@ -182,11 +182,9 @@ class CallScreen(
     private var barInsets: androidx.core.graphics.Insets = androidx.core.graphics.Insets.NONE
 
     init {
-        // Black whatever the theme says, and white on it. A call screen is not part of the
-        // shell's light or dark setting - it is the one page that has to be legible in the
-        // dark with the phone against your face, and Windows Phone drew it this way under
-        // both settings for exactly that reason.
-        setBackgroundColor(Color.BLACK)
+        // The page follows the shell's light or dark setting like every other page; the
+        // caller's picture is held far enough back behind it that the type reads on both.
+        setBackgroundColor(palette.background)
         addView(backdrop, LayoutParams(MATCH, MATCH))
         addView(column, LayoutParams(MATCH, MATCH))
 
@@ -204,7 +202,7 @@ class CallScreen(
             maxLines = 2
             includeFontPadding = false
             ellipsize = android.text.TextUtils.TruncateAt.END
-            setTextColor(Color.WHITE)
+            setTextColor(palette.foreground)
             setPadding(0, dp(6), 0, 0)
         }
         column.addView(name, wide())
@@ -213,7 +211,7 @@ class CallScreen(
             typeface = font(R.font.segoeui_regular)
             textSize = 15f
             maxLines = 1
-            setTextColor(SUBTLE)
+            setTextColor(palette.foregroundSubtle)
             setPadding(0, dp(6), 0, 0)
         }
         column.addView(detail, wide())
@@ -266,17 +264,17 @@ class CallScreen(
     // ---------------------------------------------------------------- who
 
     private fun buildFace() {
-        face.background = ContactFace.placeholder(context, palette.accent)
+        face.background = ContactFace.placeholder(context, palette)
         faceInitials.apply {
             typeface = font(R.font.segoeui_regular)
             textSize = 44f
             gravity = Gravity.CENTER
-            setTextColor(Color.WHITE)
+            setTextColor(palette.foreground)
         }
         face.addView(faceInitials, LayoutParams(MATCH, MATCH))
         faceGlyph.setImageDrawable(SvgIcon.fromAsset(context, USER_ICON))
         faceGlyph.scaleType = ImageView.ScaleType.FIT_CENTER
-        faceGlyph.imageTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+        faceGlyph.imageTintList = android.content.res.ColorStateList.valueOf(palette.foreground)
         faceGlyph.visibility = View.GONE
         // Inset well inside the square, so it reads as a mark on the tile rather than as a
         // picture of somebody that happens to be a drawing.
@@ -376,7 +374,7 @@ class CallScreen(
         }
         val column = LinearLayout(context).apply {
             orientation = LinearLayout.VERTICAL
-            setBackgroundColor(MENU_COLOUR)
+            setBackgroundColor(palette.chrome)
             setPadding(0, dp(6), 0, dp(6))
             // Its own click, so a tap on the strip beside a line is not a tap past it.
             isClickable = true
@@ -389,7 +387,7 @@ class CallScreen(
                 // The one in force is in the accent, the way every mode in this shell says
                 // it is on. Which is the whole point of the list for the audio: it is read
                 // to find out where the sound is going as often as to send it elsewhere.
-                setTextColor(if (choice.on) palette.accent else Color.WHITE)
+                setTextColor(if (choice.on) palette.accent else palette.onChrome)
                 setPadding(dp(22), dp(14), dp(22), dp(14))
                 isClickable = true
                 setOnClickListener {
@@ -527,7 +525,7 @@ class CallScreen(
             setImageDrawable(SvgIcon.fromAsset(context, icon))
             scaleType = ImageView.ScaleType.FIT_CENTER
             setPadding(dp(14), dp(14), dp(14), dp(14))
-            imageTintList = ColorStateList.valueOf(Color.WHITE)
+            imageTintList = ColorStateList.valueOf(palette.foreground)
             isClickable = true
             setOnClickListener {
                 Haptics.tap(it)
@@ -550,6 +548,7 @@ class CallScreen(
         /** Filled with the accent while the mode is on, as the app bar marks its own. */
         fun setOn(on: Boolean) {
             view.setBackgroundColor(if (on) palette.accent else fill())
+            view.imageTintList = ColorStateList.valueOf(if (on) palette.onAccent() else palette.foreground)
         }
 
         fun setEnabled(enabled: Boolean) {
@@ -609,7 +608,7 @@ class CallScreen(
             // Cut at the front. A run of tones is a menu being worked through, and what
             // matters is the digit just pressed rather than the one pressed a minute ago.
             ellipsize = android.text.TextUtils.TruncateAt.START
-            setTextColor(Color.WHITE)
+            setTextColor(palette.foreground)
             setPadding(0, dp(8), 0, dp(14))
         }
         dtmfPad.addView(dtmfReadout, wide())
@@ -688,7 +687,7 @@ class CallScreen(
         typeface = font(R.font.segoeui_semilight)
         textSize = 28f
         gravity = Gravity.CENTER
-        setTextColor(Color.WHITE)
+        setTextColor(palette.foreground)
         setBackgroundColor(fill())
         setPadding(0, dp(14), 0, dp(14))
         isClickable = true
@@ -822,7 +821,7 @@ class CallScreen(
     // ---------------------------------------------------------------- helpers
 
     /** The grey the secondary buttons are drawn on. The calculator's key, over black. */
-    private fun fill(): Int = ColorUtils.blendARGB(Color.BLACK, Color.WHITE, FILL_ALPHA)
+    private fun fill(): Int = ColorUtils.blendARGB(palette.background, palette.foreground, FILL_ALPHA)
 
     private fun font(res: Int) = ResourcesCompat.getFont(context, res)
 
@@ -897,14 +896,6 @@ class CallScreen(
         const val SMALL_ACTION_DP = 46
         const val SMALL_ACTION_GLYPH_DP = 20
 
-        /**
-         * The strip the quick replies are listed on.
-         *
-         * The dark theme's app-bar near-black whatever the theme, unlike an app bar: a
-         * call arrives over a black screen with a photograph on it rather than over a
-         * page, and there is no light version of that screen for a light strip to sit on.
-         */
-        val MENU_COLOUR = rocks.gorjan.gokixp.wp81.WP81Palette.DARK_CHROME
 
         /** What the rest of the screen is dimmed to while they are up. */
         val SCRIM = Color.argb(170, 0, 0, 0)
@@ -919,14 +910,12 @@ class CallScreen(
             "Can't talk now"
         )
 
-        /** Grey on black for anything that is not the one thing the screen is asking. */
+        /** The page's grey, for anything that is not the one thing the screen is asking. */
         const val FILL_ALPHA = 0.16f
         const val DISABLED_ALPHA = 0.35f
 
-        /** White at three-fifths, for the second line. Not the palette's - this page is black. */
-        val SUBTLE = Color.argb(153, 255, 255, 255)
 
-        /** How far back the caller's own picture is held so white type still reads over it. */
+        /** How far back the caller's own picture is held so the type still reads over it. */
         const val BACKDROP_ALPHA = 0.28f
 
         const val TICK_MS = 500L

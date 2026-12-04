@@ -9618,20 +9618,38 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             .toSet()
         desktopIcons
             .filter { it.type == IconType.FOLDER && it.id !in holding }
-            .sortedBy { it.name.lowercase() }
-            .forEach { folder ->
-                val name = folder.name.replace("\\n", " ").replace("\n", " ")
+            .map { it to wp81FolderLabel(it) }
+            .sortedBy { it.second.lowercase() }
+            .forEach { (folder, name) ->
                 items.add(rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item(name.lowercase()) {
                     addAppToWP81Folder(app, folder.id)
                     showNotification("Added to $name", app.name)
                 })
             }
-        items.add(rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item("new folder") {
+        items.add(rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item("+ new folder") {
             wp81Shell?.inputDialog?.show("new folder", "") { typed ->
                 newWP81FolderWith(app, typed.trim().ifEmpty { "New Folder" })
             }
         })
         return items
+    }
+
+    /**
+     * What a folder is called in a list of folders: its rename if it has one. One left
+     * with the default name says
+     * what it holds instead, so several unnamed folders can be told apart.
+     */
+    private fun wp81FolderLabel(folder: DesktopIcon): String {
+        val name = getCustomOrOriginalName(folder.packageName, folder.name)
+            .replace("\\n", " ").replace("\n", " ").trim()
+        if (name.isNotEmpty() && !name.equals("New Folder", ignoreCase = true)) return name
+        val inside = desktopIcons
+            .filter { it.parentFolderId == folder.id }
+            .sortedBy { it.tileIndex ?: Int.MAX_VALUE }
+            .map { getCustomOrOriginalName(it.packageName, it.name) }
+        if (inside.isEmpty()) return "new folder"
+        val shown = inside.take(3).joinToString(", ")
+        return if (inside.size > 3) "$shown…" else shown
     }
 
     /** A new folder at the end of Start, named [name], with [app] in it. */

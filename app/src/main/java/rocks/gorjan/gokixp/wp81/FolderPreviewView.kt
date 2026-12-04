@@ -324,9 +324,11 @@ class FolderPreviewView(
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
         val h = MeasureSpec.getSize(heightMeasureSpec)
+        // Row-major, as [onLayout] places them, so each cell is measured for the square
+        // it is actually put in.
         for (i in cells.indices) {
-            val col = i / rows
-            val row = i % rows
+            val col = i % columns
+            val row = i / columns
             val cw = (colEdge(col + 1, w) - colEdge(col, w)).coerceAtLeast(1)
             val ch = (rowEdge(row + 1, h) - rowEdge(row, h)).coerceAtLeast(1)
             cells[i].measure(

@@ -2,7 +2,6 @@ package rocks.gorjan.gokixp.apps.people
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.Color
 import android.graphics.drawable.Drawable
 import android.graphics.drawable.GradientDrawable
 import android.view.Gravity
@@ -38,7 +37,7 @@ class ContactFace(
     private val initials = TextView(context).apply {
         typeface = ResourcesCompat.getFont(context, R.font.segoeui_regular)
         gravity = Gravity.CENTER
-        setTextColor(Color.WHITE)
+        setTextColor(palette.foreground)
     }
 
     /**
@@ -52,7 +51,7 @@ class ContactFace(
     private val glyph = ImageView(context).apply {
         setImageDrawable(SvgIcon.fromAsset(context, USER_ICON))
         scaleType = ImageView.ScaleType.FIT_CENTER
-        imageTintList = android.content.res.ColorStateList.valueOf(Color.WHITE)
+        imageTintList = android.content.res.ColorStateList.valueOf(palette.foreground)
         visibility = View.GONE
     }
 
@@ -71,7 +70,7 @@ class ContactFace(
     private var token = 0
 
     init {
-        background = placeholder(context, palette.accent)
+        background = placeholder(context, palette)
         addView(initials, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(glyph, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         addView(photo, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -154,13 +153,13 @@ class ContactFace(
          * each build a square of their own, and three definitions of the same square is
          * how two of them end up a version behind.
          */
-        fun placeholder(context: Context, accent: Int): Drawable = GradientDrawable().apply {
+        fun placeholder(context: Context, palette: WP81Palette): Drawable = GradientDrawable().apply {
             shape = GradientDrawable.RECTANGLE
-            setColor(Color.BLACK)
+            setColor(palette.background)
             setStroke(
                 (OUTLINE_DP * context.resources.displayMetrics.density).toInt()
                     .coerceAtLeast(1),
-                accent
+                palette.accent
             )
         }
     }

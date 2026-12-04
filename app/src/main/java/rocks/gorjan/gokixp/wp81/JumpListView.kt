@@ -2,7 +2,6 @@ package rocks.gorjan.gokixp.wp81
 
 import android.annotation.SuppressLint
 import android.content.Context
-import android.graphics.Color
 import android.view.Gravity
 import android.view.View
 import android.view.animation.DecelerateInterpolator
@@ -78,7 +77,7 @@ class JumpListView(
                 textSize = 20f
                 setPadding(dp(8), 0, 0, dp(4))
                 typeface = ResourcesCompat.getFont(context, R.font.segoeui_regular)
-                setTextColor(Color.WHITE)
+                setTextColor(palette.foreground)
                 layoutParams = GridLayout.LayoutParams().apply {
                     width = size
                     height = size
@@ -121,22 +120,22 @@ class JumpListView(
         for ((i, square) in squares.withIndex()) {
             val letter = this.letters[i]
             val enabled = letter.uppercaseChar() in available || letter in available
-            // Outlined in the accent over black, matching the headers in the list behind.
+            // Outlined in the accent over the page's ground, matching the headers in the list behind.
             // A letter with nothing under it keeps the square and loses the colour, so the
             // alphabet stays whole and only some of it is live.
             square.background = android.graphics.drawable.GradientDrawable().apply {
-                setColor(Color.BLACK)
+                setColor(palette.background)
                 setStroke(dp(2), if (enabled) palette.accent else palette.inactive)
             }
-            square.setTextColor(if (enabled) Color.WHITE else palette.foregroundSubtle)
+            square.setTextColor(if (enabled) palette.foreground else palette.foregroundSubtle)
             square.isClickable = enabled
         }
         searchSquare.background = android.graphics.drawable.GradientDrawable().apply {
-            setColor(Color.BLACK)
+            setColor(palette.background)
             setStroke(dp(2), palette.accent)
         }
         searchSquare.imageTintList =
-            android.content.res.ColorStateList.valueOf(Color.WHITE)
+            android.content.res.ColorStateList.valueOf(palette.foreground)
     }
 
     /** Staggered fade-and-scale, the way WP8.1 revealed the grid. */

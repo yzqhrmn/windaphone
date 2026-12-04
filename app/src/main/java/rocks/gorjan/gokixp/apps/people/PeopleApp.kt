@@ -674,12 +674,12 @@ class PeopleApp(
         /** The picture, and the whole square as the way to change it. */
         private fun photoSquare(): View {
             val holder = FrameLayout(context)
-            holder.background = ContactFace.placeholder(context, palette.accent)
+            holder.background = ContactFace.placeholder(context, palette)
             faceInitials.apply {
                 text = "photo"
                 typeface = font(R.font.segoeui_regular)
                 textSize = 15f
-                setTextColor(android.graphics.Color.WHITE)
+                setTextColor(palette.foreground)
                 gravity = Gravity.CENTER
             }
             holder.addView(faceInitials, FrameLayout.LayoutParams(MATCH, MATCH))
