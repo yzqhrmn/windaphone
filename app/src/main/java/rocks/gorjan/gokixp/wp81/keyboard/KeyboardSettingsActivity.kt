@@ -1035,9 +1035,18 @@ class KeyboardSettingsActivity : Activity() {
      * picked up from typing. Add a word, search, or take one out with the x beside it.
      */
     private fun dictionaryPage(): View {
-        val dictionary = rocks.gorjan.gokixp.wp81.keyboard.text.UserDictionary.open(this)
+        // One dictionary per language, so the page shows one at a time: the languages that
+        // are switched on, and any others that learned something before being switched off.
+        val languages = (KeyboardLanguages.enabled(themeManager).map { it.language.ifEmpty { "en" } } +
+            rocks.gorjan.gokixp.wp81.keyboard.text.UserDictionary.languages(this)).distinct()
+        var shown = languages.first()
+        var dictionary = rocks.gorjan.gokixp.wp81.keyboard.text.UserDictionary.open(this, shown)
         val column = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
         val list = LinearLayout(this).apply { orientation = LinearLayout.VERTICAL }
+        val picker = LinearLayout(this).apply {
+            orientation = LinearLayout.HORIZONTAL
+            setPadding(pad(), pad() / 2, pad(), 0)
+        }
         var query = ""
 
         fun field(hintText: String) = EditText(this).apply {
@@ -1053,6 +1062,12 @@ class KeyboardSettingsActivity : Activity() {
 
         fun refill() {
             list.removeAllViews()
+            for (i in 0 until picker.childCount) {
+                val code = picker.getChildAt(i).tag as String
+                (picker.getChildAt(i) as TextView).setTextColor(
+                    if (code == shown) palette.accent else palette.foregroundSubtle
+                )
+            }
             val all = dictionary.allWords()
             val matching = all.filter { query.isEmpty() || it.first.contains(query) }
             if (matching.isEmpty()) {
@@ -1119,7 +1134,29 @@ class KeyboardSettingsActivity : Activity() {
                 }
             }
         }
+        if (languages.size > 1) {
+            for (code in languages) {
+                picker.addView(TextView(this).apply {
+                    tag = code
+                    text = java.util.Locale(code).getDisplayLanguage(java.util.Locale.ENGLISH).lowercase()
+                    textSize = LABEL_SP
+                    typeface = ResourcesCompat.getFont(this@KeyboardSettingsActivity, R.font.segoeui_semibold)
+                    setPadding(0, pad() / 4, pad(), pad() / 4)
+                    isClickable = true
+                    setOnClickListener {
+                        shown = code
+                        dictionary = rocks.gorjan.gokixp.wp81.keyboard.text.UserDictionary.open(this@KeyboardSettingsActivity, code)
+                        refill()
+                    }
+                })
+            }
+            column.addView(android.widget.HorizontalScrollView(this).apply {
+                isHorizontalScrollBarEnabled = false
+                addView(picker)
+            }, wide())
+        }
         column.addView(detail(
+            "each language learns on its own. " +
             "hold a suggestion and drop it on the book to add it, or on the bin to forget it. " +
                 "a word you change back after the keyboard corrected it is added by itself."
         ).apply { setPadding(pad(), pad() / 2, pad(), pad() / 2) }, wide())

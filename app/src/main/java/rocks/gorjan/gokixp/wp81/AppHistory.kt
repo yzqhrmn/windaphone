@@ -53,11 +53,45 @@ object AppHistory {
         save(context)
     }
 
+    /**
+     * The recent apps, newest first.
+     *
+     * Only the accessibility service can watch apps come to the front, and Android turns it
+     * off without asking - Samsung does on every update of this app. With it off and usage
+     * access granted, the list comes from Android's own record of what was used instead, so
+     * holding Start still shows something.
+     */
     @Synchronized
     fun list(context: Context): List<String> {
         load(context)
-        return recent.filter { isLaunchable(context, it) }
+        val watched = recent.filter { isLaunchable(context, it) }
+        if (rocks.gorjan.gokixp.LockScreenAccessibilityService.isServiceEnabled()) return watched
+        val used = fromUsage(context)
+        return (used + watched).distinct().take(MAX)
     }
+
+    /** What Android says was used in the last day, newest first. Empty without usage access. */
+    private fun fromUsage(context: Context): List<String> {
+        if (!rocks.gorjan.gokixp.apps.battery.AppDrain.granted(context)) return emptyList()
+        val usage = context.getSystemService(android.app.usage.UsageStatsManager::class.java)
+            ?: return emptyList()
+        val now = System.currentTimeMillis()
+        return try {
+            usage.queryUsageStats(android.app.usage.UsageStatsManager.INTERVAL_DAILY, now - DAY_MS, now)
+                .filter { it.lastTimeUsed > now - DAY_MS && it.totalTimeInForeground > 0 }
+                .sortedByDescending { it.lastTimeUsed }
+                .map { it.packageName }
+                .filter {
+                    it != context.packageName && it != "com.android.systemui" &&
+                        isLaunchable(context, it)
+                }
+                .distinct()
+        } catch (e: Exception) {
+            emptyList()
+        }
+    }
+
+    private const val DAY_MS = 24L * 60 * 60 * 1000
 
     /** The app before the one on screen; from the launcher, the last one used. */
     @Synchronized

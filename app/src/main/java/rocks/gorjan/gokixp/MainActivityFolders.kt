@@ -114,7 +114,7 @@ internal fun MainActivity.addAppToOpenWP81Folder() {
     shell.openAppPicker(onCancel = { reopenWP81Folder(folderId) }) { app ->
         addAppToWP81Folder(app, folderId)
         reopenWP81Folder(folderId)
-        showNotification("Added to folder", app.name)
+        showNotification("Added to folder", getCustomOrOriginalName(app.packageName, app.name))
     }
 }
 
@@ -307,7 +307,7 @@ internal fun MainActivity.reopenWP81Folder(folderId: String) {
     val icon = desktopIcons.firstOrNull { it.id == folderId } ?: return
     val tile = rocks.gorjan.gokixp.wp81.Tile(
         id = icon.id,
-        label = getCustomOrOriginalName(icon.packageName, icon.name),
+        label = displayNameOf(icon),
         packageName = icon.packageName,
         size = rocks.gorjan.gokixp.wp81.TileSize.fromName(icon.wp81TileSize),
         index = 0,
@@ -419,7 +419,7 @@ internal fun MainActivity.wp81FolderContents(folderId: String): List<rocks.gorja
         .mapIndexed { i, icon ->
             rocks.gorjan.gokixp.wp81.Tile(
                 id = icon.id,
-                label = icon.name.replace("\\n", " ").replace("\n", " "),
+                label = displayNameOf(icon),
                 packageName = icon.packageName,
                 size = rocks.gorjan.gokixp.wp81.TileSize.fromName(icon.wp81TileSize),
                 index = i,
@@ -435,7 +435,7 @@ internal fun MainActivity.openWP81Folder(folder: rocks.gorjan.gokixp.wp81.Tile) 
         .mapIndexed { i, icon ->
             rocks.gorjan.gokixp.wp81.Tile(
                 id = icon.id,
-                label = icon.name.replace("\\n", " ").replace("\n", " "),
+                label = displayNameOf(icon),
                 packageName = icon.packageName,
                 size = rocks.gorjan.gokixp.wp81.TileSize.fromName(icon.wp81TileSize),
                 index = i,
@@ -477,4 +477,69 @@ internal fun MainActivity.openWP81Folder(folder: rocks.gorjan.gokixp.wp81.Tile) 
     // And the runs that arrive by kind rather than off the tile, for a page of tiles
     // that did not exist when they were last handed out.
     refreshWP81LiveRuns()
+}
+
+/**
+ * The folders on Start an app can be filed into from the app list, and a new one.
+ *
+ * Folders that already hold the app are left off: a second copy of the same tile in
+ * one folder is never what was meant.
+ */
+internal fun MainActivity.wp81FolderChoices(app: AppInfo): List<rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item> {
+    val items = mutableListOf<rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item>()
+    val holding = desktopIcons
+        .filter { it.packageName == app.packageName && it.parentFolderId != null }
+        .mapNotNull { it.parentFolderId }
+        .toSet()
+    desktopIcons
+        .filter { it.type == IconType.FOLDER && it.id !in holding }
+        .map { it to wp81FolderLabel(it) }
+        .sortedBy { it.second.lowercase() }
+        .forEach { (folder, name) ->
+            items.add(rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item(name.lowercase()) {
+                addAppToWP81Folder(app, folder.id)
+                showNotification("Added to $name", getCustomOrOriginalName(app.packageName, app.name))
+            })
+        }
+    items.add(rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item("+ new folder") {
+        wp81Shell?.inputDialog?.show("new folder", "") { typed ->
+            newWP81FolderWith(app, typed.trim().ifEmpty { "New Folder" })
+        }
+    })
+    return items
+}
+
+/**
+ * What a folder is called in a list of folders: its rename if it has one. One left
+ * with the default name says what it holds instead, so several unnamed folders can be
+ * told apart.
+ */
+internal fun MainActivity.wp81FolderLabel(folder: DesktopIcon): String {
+    val name = displayNameOf(folder)
+    if (name.isNotEmpty() && !name.equals("New Folder", ignoreCase = true)) return name
+    val inside = wp81FolderContents(folder.id).map { it.label }
+    if (inside.isEmpty()) return "new folder"
+    val shown = inside.take(3).joinToString(", ")
+    return if (inside.size > 3) "$shown…" else shown
+}
+
+/** A new folder at the end of Start, named [name], with [app] in it. */
+internal fun MainActivity.newWP81FolderWith(app: AppInfo, name: String) {
+    val folderId = "folder_${System.currentTimeMillis()}"
+    val folderIcon = androidx.appcompat.content.res.AppCompatResources.getDrawable(this, R.drawable.folder_vista) ?: return
+    desktopIcons.add(
+        DesktopIcon(
+            name = name,
+            packageName = folderId,
+            icon = folderIcon,
+            x = 0f,
+            y = 0f,
+            id = folderId,
+            type = IconType.FOLDER,
+            tileSize = rocks.gorjan.gokixp.wp81.TileSize.MEDIUM.name,
+            tileSizeLandscape = rocks.gorjan.gokixp.wp81.TileSize.MEDIUM.name
+        )
+    )
+    addAppToWP81Folder(app, folderId)
+    showNotification("Added to $name", getCustomOrOriginalName(app.packageName, app.name))
 }

@@ -70,7 +70,12 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
     private val composer = Composer()
 
     /** Learned words and pairs. Kept out of the cloud backup - see [UserDictionary]. */
-    private var learned: UserDictionary? = null
+    /**
+     * What was learned from typing in the language on the keys now. One per language, so a
+     * word learned under one layout is never offered under another. See [UserDictionary.open].
+     */
+    private val learned: UserDictionary?
+        get() = UserDictionary.open(this, language.language)
 
     /** One per language, built on first use: loading a dictionary is three megabytes of I/O. */
     private val suggesters = HashMap<String, Suggester>()
@@ -388,7 +393,6 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
         palette = KeyboardAppearance.keyboardPalette(themeManager)
         prefs.registerOnSharedPreferenceChangeListener(prefsWatcher)
         appearanceWatch = KeyboardAppearance.watch(this) { refreshPalette() }
-        learned = UserDictionary.open(this)
         KeyboardLanguages.applyToSystem(this, themeManager)
 
         // The dictionary starts loading here, which is as early as it can: the service is
@@ -488,7 +492,7 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
             // and the keyboard is no more able to afford it on the first keystroke than it
             // was able to afford the trie.
             val bigrams = Bigrams.load(this, layout.language)
-            val built = Suggester(dictionary, layout, learned, bigrams)
+            val built = Suggester(dictionary, layout, UserDictionary.open(this, layout.language), bigrams)
             onMain.post {
                 suggesters[id] = built
                 warming = null
@@ -521,7 +525,7 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
         composer.reset()
         previousWord = null
         offer(emptyList())
-        learned?.flush()
+        UserDictionary.flushAll()
         super.onFinishInput()
     }
 
@@ -1651,7 +1655,10 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
                 // keyboard's best word is no longer the second thing on it, and a space that
                 // took `offered[1]` would insert an emoji nobody asked for.
                 val willCorrect = autocorrect &&
-                    composer.shouldAutocorrect(words.getOrNull(correctionIndex), typedIsAWord())
+                    composer.shouldAutocorrect(
+                    words.getOrNull(correctionIndex), typedIsAWord(),
+                    careful = carefulLanguage(), stemKnown = carefulLanguage() && typedHasKnownStem()
+                )
                 current.setWords(
                     words,
                     emphasised = if (willCorrect) correctionIndex else -1,
@@ -1771,6 +1778,22 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
     private var recentCorrection: Pair<String, Long>? = null
 
     /** Whether what has been typed is itself a word, which stops it being corrected away. */
+    /** Whether the language on the keys builds words from endings. See [Composer.INFLECTED]. */
+    private fun carefulLanguage(): Boolean = language.language in Composer.INFLECTED
+
+    /**
+     * Whether the word being typed starts with a word the keyboard knows, at least
+     * [Composer.MIN_STEM] letters of it: `kitablarımızdan` starts with `kitab`.
+     */
+    private fun typedHasKnownStem(): Boolean {
+        val dictionary = suggester() ?: return false
+        val typed = composer.typed
+        for (end in typed.length - 1 downTo Composer.MIN_STEM) {
+            if (dictionary.knows(typed.substring(0, end))) return true
+        }
+        return false
+    }
+
     private fun typedIsAWord(): Boolean {
         val dictionary = suggester() ?: return false
         return dictionary.knows(composer.typed)
@@ -2088,7 +2111,10 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
             recentCorrection = null
         }
         val correction = if (correcting && autocorrect && current && !insisted &&
-            composer.shouldAutocorrect(offered.getOrNull(correctionIndex), typedIsAWord())
+            composer.shouldAutocorrect(
+                    offered.getOrNull(correctionIndex), typedIsAWord(),
+                    careful = carefulLanguage(), stemKnown = carefulLanguage() && typedHasKnownStem()
+                )
         ) {
             offered.getOrNull(correctionIndex)
         } else {

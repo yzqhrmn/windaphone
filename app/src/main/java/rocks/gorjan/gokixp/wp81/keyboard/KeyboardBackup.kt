@@ -30,17 +30,30 @@ object KeyboardBackup {
     private fun prefs(context: Context) =
         context.getSharedPreferences(WP81Settings.KEYBOARD_PREFS_FILE, Context.MODE_PRIVATE)
 
-    /** @param withLearned also write what the keyboard learned from typing. */
+    /** The languages with something learned, and the ones switched on that have nothing yet. */
+    private fun languages(context: Context): List<String> =
+        (UserDictionary.languages(context) +
+            KeyboardLanguages.enabled(WP81Settings(context)).map { it.language.ifEmpty { "en" } })
+            .distinct()
+
+    /**
+     * @param withLearned also write what the keyboard learned from typing.
+     *
+     * Words added on purpose go in per language under `addedByLanguage`, and all together
+     * under `words` as well, which is what a file from before languages were kept apart
+     * holds and what an older build still reads.
+     */
     fun snapshot(context: Context, withLearned: Boolean = false): String {
-        val dictionary = UserDictionary.open(context)
+        val byLanguage = languages(context).associateWith { UserDictionary.open(context, it) }
         val doc = linkedMapOf<String, Any>(
             "kind" to KIND,
             "format" to FORMAT,
             "created" to System.currentTimeMillis(),
             "prefs" to PrefsBackup.toMap(prefs(context), skip = DEVICE_KEYS),
-            "words" to dictionary.addedWords()
+            "words" to byLanguage.values.flatMap { it.addedWords() }.distinct().sorted(),
+            "addedByLanguage" to byLanguage.mapValues { it.value.addedWords() }
         )
-        if (withLearned) doc["learned"] = dictionary.exportLearned()
+        if (withLearned) doc["learned"] = byLanguage.mapValues { it.value.exportLearned() }
         return GsonBuilder().setPrettyPrinting().create().toJson(doc)
     }
 
@@ -51,10 +64,26 @@ object KeyboardBackup {
         require(doc["kind"] == KIND) { "not a keyboard settings file" }
         val parsed = doc["prefs"] as? Map<*, *> ?: throw IllegalArgumentException("no settings in it")
         PrefsBackup.restore(prefs(context), parsed, keep = DEVICE_KEYS)
-        val dictionary = UserDictionary.open(context)
-        (doc["words"] as? List<*>)?.filterIsInstance<String>()?.forEach { dictionary.addWord(it) }
-        (doc["learned"] as? Map<*, *>)?.let { dictionary.mergeLearned(it) }
-        dictionary.flush()
+
+        val byLanguage = doc["addedByLanguage"] as? Map<*, *>
+        if (byLanguage != null) {
+            for ((language, words) in byLanguage) {
+                val dictionary = UserDictionary.open(context, language as? String ?: continue)
+                (words as? List<*>)?.filterIsInstance<String>()?.forEach { dictionary.addWord(it) }
+            }
+        } else {
+            // A file from before: one list for every language, shared out by alphabet.
+            val words = (doc["words"] as? List<*>)?.filterIsInstance<String>().orEmpty()
+            for (language in languages(context)) {
+                val dictionary = UserDictionary.open(context, language)
+                words.filter { UserDictionary.fits(it, language) }.forEach { dictionary.addWord(it) }
+            }
+        }
+        (doc["learned"] as? Map<*, *>)?.forEach { (language, learned) ->
+            val code = language as? String ?: return@forEach
+            (learned as? Map<*, *>)?.let { UserDictionary.open(context, code).mergeLearned(it) }
+        }
+        UserDictionary.flushAll()
     }
 
     fun fileName(): String =

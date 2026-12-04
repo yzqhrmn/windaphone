@@ -41,9 +41,26 @@ android {
          * which saves a further ten megabytes at the cost of not being able to test the
          * keyboard's dictation on an emulator - this is a launcher for phones, and it is
          * tested on one.
+         *
+         * Chosen by the ABI split below now rather than an `ndk.abiFilters` list here: the
+         * build refuses to have both, and the split names the same two.
          */
-        ndk {
-            abiFilters += listOf("arm64-v8a", "armeabi-v7a")
+    }
+
+    /*
+     * One APK per processor rather than one carrying both.
+     *
+     * Nearly all of the APK is native code - Vosk and whisper.cpp, built twice over - and a
+     * phone only ever runs one of the two builds. Split, the 64-bit APK that nearly every
+     * phone wants comes out about eleven megabytes smaller, and a 32-bit phone still has one
+     * of its own. Release pages carry both; `-arm64-v8a` is the one to point people at.
+     */
+    splits {
+        abi {
+            isEnable = true
+            reset()
+            include("arm64-v8a", "armeabi-v7a")
+            isUniversalApk = false
         }
     }
 

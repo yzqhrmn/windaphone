@@ -1,15 +1,15 @@
-# Windaphone - a Windows Phone 8.1 Launcher for Android
+# WindaPhone - a Windows Phone 8.1 Launcher for Android
 
 > **This is a fork.** The launcher was created by [Gorjan Jovanovski](https://github.com/jovanovski)
 > in [jovanovski/windowsphonelauncher](https://github.com/jovanovski/windowsphonelauncher);
 > all credit for the original shell, apps and design goes to him. This fork adds a lot on top of it. See [What changed compared to the original](#what-changed-compared-to-the-original)
 > for everything new, and [the project page](landing_page/index.html) for a tour.
 
-If you enjoy Windaphone, you can support its development: [!["Buy Me A Coffee"](https://www.buymeacoffee.com/assets/img/custom_images/orange_img.png)](https://buymeacoffee.com/yzqhrmn)
+If you enjoy WindaPhone, you can support its development: [!["Buy Me A Coffee"](https://www.buymeacoffee.com/assets/img/custom_images/orange_img.png)](https://buymeacoffee.com/yzqhrmn)
 
 ![Windows Launcher Preview](https://i.imgur.com/v9LR4vI.jpeg)
 
-This is a Windows Phone 8.1 inspired launcher for Android 10+, which tries to faithfully recreate the Metro shell - the wall of live tiles, the app list, the three keys along the bottom - on modern phones. Feel free to grab a pre-compiled APK from the Releases tab or download and build the project yourself.
+This is a Windows Phone 8.1 inspired launcher for Android 10+, which tries to faithfully recreate the Metro shell - the wall of live tiles, the app list, the three keys along the bottom - on modern phones. Feel free to grab a pre-compiled APK from the Releases tab (the `arm64-v8a` one fits nearly every phone; `armeabi-v7a` is for older 32-bit ones) or download and build the project yourself.
 
 It is the sibling of [Windows Launcher](https://github.com/jovanovski/windowslauncher), which does the desktop era - 95, 98, 2000/ME, XP and Vista. Windows Phone started life as a theme inside that app and is its own app now, with its own application id, so the two can be installed side by side. If the desktop launcher is still on the phone, this one imports your Start screen from it on first run - tiles and their order, sizes, colours, the accent, the background and any icons you picked by hand. Both builds have to be signed with the same key for that to work.
 
@@ -134,7 +134,7 @@ The original launcher by Gorjan Jovanovski ([jovanovski/windowsphonelauncher](ht
 
 **Speed, size and fixes**
 - Parsed SVG icons are cached; the live-tile tick pauses in the background; no package-manager polling on the main thread.
-- Release builds are shrunk with R8 (minify + resource shrinking), and unused libraries (ConstraintLayout, Navigation) and about 370 lines of dead code were removed. The release APK went from about 70 MB to about 44 MB.
+- Release builds are shrunk with R8 (minify + resource shrinking), and unused libraries (ConstraintLayout, Navigation) and about 370 lines of dead code were removed. The release APK went from about 70 MB to about 44 MB, and is now split per processor, so the 64-bit APK most phones need is smaller still.
 - Fixed a keyboard crash on Android 10 (window metrics API), a startup crash in settings search, and charge sounds playing on silent.
 
 ## Special Permissions
@@ -156,13 +156,13 @@ Just: `adb install -r app-release.apk`
 Then go to Settings → Notification access and you should be able to toggle the service without the "Restricted setting" dialog.
 
 ### Option 2 - Allow restricted settings
-1. Settings → Apps → See all apps → Windows Phone
+1. Settings → Apps → See all apps → WindaPhone
 2. Tap the ⋮ three-dot menu (top right)
 3. Tap "Allow restricted settings", unlock with PIN if asked
 4. Now go to Notification access and enable the service.
 
 ## Building
-Open the project in Android Studio and run it, or `./gradlew assembleDebug` from the command line. `./gradlew assembleRelease` builds the smaller, R8-shrunk APK (sign it with your own key). minSdk 29 (Android 10), targetSdk 36, Java 11. Nothing else is needed - there are no keys or services to configure, apart from the GIPHY one above if you want GIFs on the keyboard.
+Open the project in Android Studio and run it, or `./gradlew assembleDebug` from the command line. `./gradlew assembleRelease` builds the smaller, R8-shrunk APKs, one per processor, in `app/build/outputs/apk/release/` (sign them with your own key). minSdk 29 (Android 10), targetSdk 36, Java 11. Nothing else is needed - there are no keys or services to configure, apart from the GIPHY one above if you want GIFs on the keyboard.
 
 ## Notes
 1) Claude Code was used to create most of this as a fun side-project of mine. Do **NOT** expect super clean code or great organization, it was never the goal. Feel free to refactor things that need refactoring, and submit a PR if something is bothering you.

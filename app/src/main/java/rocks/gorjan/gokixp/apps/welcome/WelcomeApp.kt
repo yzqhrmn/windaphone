@@ -506,18 +506,19 @@ class WelcomeApp(
                 "People, Weather, Photos and News turn themselves over with whatever " +
                     "is new - a face, tomorrow's forecast, a photo, a headline.",
             "the keyboard" to
-                "Enable this app's keyboard in Android's settings and you get the Windows " +
-                    "Phone keyboard everywhere, not just here."
+                "Enable this app's keyboard in Android's settings and you get the " +
+                    "WindaPhone keyboard everywhere, not just here."
         )
 
         const val WELCOME_TEXT =
-            "This is a passion project from Gorjan Jovanovski, a developer who grew up " +
-                "with the Metro design, and wanted the same experience but on a modern usable phone.\n\n" +
+            "WindaPhone is built on Windows Phone Launcher, a passion project from Gorjan " +
+                "Jovanovski, a developer who grew up with the Metro design and wanted the same " +
+                "experience on a modern, usable phone.\n\n" +
                 "Swipe across for tips and tricks, for the permissions the launcher asks for, " +
                 "and for what changed in this version.\n\n" +
                 "All the copyrighted information belongs to their respective authors; the " +
                 "aim here is to recreate nostalgia for fun.\n\n" +
-                "For any feature requests, drop me an email at hey@gorjan.rocks\n\n" +
-                "Thanks for using Windows Phone, and donate to keep the project alive!"
+                "For feature requests and bugs, open an issue at github.com/yzqhrmn/windaphone\n\n" +
+                "Thanks for using WindaPhone!"
     }
 }

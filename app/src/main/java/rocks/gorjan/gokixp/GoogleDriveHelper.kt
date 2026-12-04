@@ -161,7 +161,7 @@ class GoogleDriveHelper(private val context: Context) {
         private const val TAG = "GoogleDriveHelper"
 
         /** What Drive shows as the app that wrote the file. */
-        private const val APP_NAME = "Windows Phone Launcher"
+        private const val APP_NAME = "WindaPhone"
 
         /**
          * Where the backup sits in the user's Drive.

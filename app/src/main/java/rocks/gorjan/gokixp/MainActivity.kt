@@ -814,6 +814,8 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         private const val KEY_KNOWN_APPS = "known_apps"
         private const val KEY_USER_NAME = "user_name"
         private const val KEY_CUSTOM_NAMES = "custom_names"
+        private const val KEY_A11Y_WAS_ON = "wp81_a11y_was_on"
+        private const val A11Y_GRACE_MS = 3_000L
         private const val KEY_WEATHER_DATA = "weather_data"
         private const val KEY_WEATHER_TIMESTAMP = "weather_timestamp"
         private const val KEY_WEATHER_UNIT = "weather_unit"
@@ -2418,6 +2420,17 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         }
     }
     
+    /**
+     * What to call [icon] anywhere it is shown: its rename if it has one, on one line.
+     *
+     * A rename is kept apart from the icon, in [customNameMappings], so anything that reads
+     * `icon.name` directly shows the name the app or folder started with - which is how three
+     * renamed folders came out as "new folder" three times. Everything that shows a name goes
+     * through here instead.
+     */
+    fun displayNameOf(icon: DesktopIcon): String =
+        getCustomOrOriginalName(icon.packageName, icon.name).replace("\\n", " ").replace("\n", " ").trim()
+
     fun getCustomOrOriginalName(packageName: String, originalName: String): String {
         return customNameMappings[packageName]
             // Android's Settings, told apart from this launcher's ("Metro Settings").
@@ -3673,7 +3686,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                         startActivity(intent().addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
                     } catch (e: Exception) {
                         Log.w("MainActivity", "No settings screen for $name", e)
-                        showNotification("Windows Phone", "This phone has no screen for $name")
+                        showNotification("WindaPhone", "This phone has no screen for $name")
                     }
                 }
             )
@@ -3689,7 +3702,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             { Intent(Settings.ACTION_HOME_SETTINGS) }
         )
         list += screen(
-            "Windows Phone keyboard",
+            "WindaPhone keyboard",
             "Typing with the phone's own keyboard. It has to be switched on in Android's " +
                 "keyboard list before it can be picked.",
             "android: on-screen keyboard list",
@@ -4568,7 +4581,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         val shell = wp81Shell ?: return
 
         shell.inputDialog.confirm(
-            "windows phone",
+            "windaphone",
             "Your Start screen from Windows Launcher can be brought over - tiles, colours, " +
                 "icons and background. This replaces what is here now.",
             "import"
@@ -4583,9 +4596,9 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                 applyWP81StartBackground()
                 refreshWP81Tiles()
                 refreshWP81AppList()
-                showNotification("Windows Phone", "Your Start screen was brought over")
+                showNotification("WindaPhone", "Your Start screen was brought over")
             } else {
-                showNotification("Windows Phone", "Could not bring your Start screen over")
+                showNotification("WindaPhone", "Could not bring your Start screen over")
             }
         }
 
@@ -5993,6 +6006,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             this, themeManager.getWP81Accent(), themeManager.isWP81Dark()
         )
         refreshWeatherIfNeeded()
+        warnIfAccessibilityServiceDropped()
 
         // Most likely straight back from one of Android's permission prompts. The switches
         // on the welcome app's permissions page show what was actually granted, which is
@@ -7547,7 +7561,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             desktopIcons.firstOrNull { it.id == itemId }?.let { icon ->
                 launchWP81Tile(rocks.gorjan.gokixp.wp81.Tile(
                     id = icon.id,
-                    label = icon.name,
+                    label = displayNameOf(icon),
                     packageName = icon.packageName,
                     size = rocks.gorjan.gokixp.wp81.TileSize.SMALL,
                     index = 0,
@@ -7847,6 +7861,42 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         shell.taskSwitcher.onClose = { history.close(this, it) }
         shell.taskSwitcher.onCloseAll = { tasks.forEach { t -> history.close(this, t.packageName) } }
         shell.taskSwitcher.show(tasks, wp81ShellCommands())
+    }
+
+    /** Said once per launch of the launcher, not on every return to Start. */
+    private var accessibilityWarned = false
+
+    /**
+     * Says so when the accessibility service has been switched off behind the user's back.
+     *
+     * Android does that without asking - Samsung on every update of this app - and nothing
+     * else tells anybody: holding Start shows an empty list, double-tapping it does not lock,
+     * the keys vanish from other apps. Only for someone who had it on, which is remembered
+     * whenever it is seen running, so a person who never wanted it is not nagged about it.
+     */
+    private fun warnIfAccessibilityServiceDropped() {
+        val prefs = getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
+        if (LockScreenAccessibilityService.isServiceEnabled()) {
+            if (!prefs.getBoolean(KEY_A11Y_WAS_ON, false)) prefs.edit { putBoolean(KEY_A11Y_WAS_ON, true) }
+            return
+        }
+        if (accessibilityWarned || !prefs.getBoolean(KEY_A11Y_WAS_ON, false)) return
+        accessibilityWarned = true
+        // Asked a moment later: the service binds asynchronously after a restart, and a
+        // launcher that has just come up may be ahead of it.
+        handler.postDelayed({
+            if (isDestroyed || LockScreenAccessibilityService.isServiceEnabled()) return@postDelayed
+            wp81Shell?.inputDialog?.confirm(
+                "accessibility is off",
+                "Android switched off WindaPhone's accessibility service. Until it is back on, " +
+                    "the task switcher, double-tap to lock and the keys over other apps do not work.",
+                "turn on"
+            ) {
+                try {
+                    startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                } catch (_: Exception) {}
+            }
+        }, A11Y_GRACE_MS)
     }
 
     /** Double-tap Start: needs the launcher's accessibility service to be switched on. */
@@ -8817,7 +8867,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         val glyph = wp81GlyphFor(
             rocks.gorjan.gokixp.wp81.Tile(
                 id = icon.id,
-                label = icon.name,
+                label = displayNameOf(icon),
                 packageName = icon.packageName,
                 size = rocks.gorjan.gokixp.wp81.TileSize.SMALL,
                 index = 0,
@@ -8834,7 +8884,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             tint = glyph is rocks.gorjan.gokixp.wp81.MonochromeIconProvider.Glyph.Monochrome,
             color = if (themeManager.getWP81HideTileColors()) null
             else wp81TileHost.colorFor(rocks.gorjan.gokixp.wp81.Tile(
-                id = icon.id, label = icon.name, packageName = icon.packageName,
+                id = icon.id, label = displayNameOf(icon), packageName = icon.packageName,
                 size = rocks.gorjan.gokixp.wp81.TileSize.SMALL, index = 0, kind = wp81KindFor(icon)
             )),
             contentRatio = when (glyph) {
@@ -9580,7 +9630,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                 removeIcons(pinned.map { it.id }.toSet())
                 saveDesktopIcons()
                 refreshWP81Tiles()
-                showNotification("Unpinned", app.name)
+                showNotification("Unpinned", getCustomOrOriginalName(app.packageName, app.name))
             })
         }
 
@@ -9602,75 +9652,6 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         }
 
         return items
-    }
-
-    /**
-     * The folders on Start an app can be filed into from the app list, and a new one.
-     *
-     * Folders that already hold the app are left off: a second copy of the same tile in
-     * one folder is never what was meant.
-     */
-    private fun wp81FolderChoices(app: AppInfo): List<rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item> {
-        val items = mutableListOf<rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item>()
-        val holding = desktopIcons
-            .filter { it.packageName == app.packageName && it.parentFolderId != null }
-            .mapNotNull { it.parentFolderId }
-            .toSet()
-        desktopIcons
-            .filter { it.type == IconType.FOLDER && it.id !in holding }
-            .map { it to wp81FolderLabel(it) }
-            .sortedBy { it.second.lowercase() }
-            .forEach { (folder, name) ->
-                items.add(rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item(name.lowercase()) {
-                    addAppToWP81Folder(app, folder.id)
-                    showNotification("Added to $name", app.name)
-                })
-            }
-        items.add(rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item("+ new folder") {
-            wp81Shell?.inputDialog?.show("new folder", "") { typed ->
-                newWP81FolderWith(app, typed.trim().ifEmpty { "New Folder" })
-            }
-        })
-        return items
-    }
-
-    /**
-     * What a folder is called in a list of folders: its rename if it has one. One left
-     * with the default name says
-     * what it holds instead, so several unnamed folders can be told apart.
-     */
-    private fun wp81FolderLabel(folder: DesktopIcon): String {
-        val name = getCustomOrOriginalName(folder.packageName, folder.name)
-            .replace("\\n", " ").replace("\n", " ").trim()
-        if (name.isNotEmpty() && !name.equals("New Folder", ignoreCase = true)) return name
-        val inside = desktopIcons
-            .filter { it.parentFolderId == folder.id }
-            .sortedBy { it.tileIndex ?: Int.MAX_VALUE }
-            .map { getCustomOrOriginalName(it.packageName, it.name) }
-        if (inside.isEmpty()) return "new folder"
-        val shown = inside.take(3).joinToString(", ")
-        return if (inside.size > 3) "$shown…" else shown
-    }
-
-    /** A new folder at the end of Start, named [name], with [app] in it. */
-    private fun newWP81FolderWith(app: AppInfo, name: String) {
-        val folderId = "folder_${System.currentTimeMillis()}"
-        val folderIcon = AppCompatResources.getDrawable(this, R.drawable.folder_vista) ?: return
-        desktopIcons.add(
-            DesktopIcon(
-                name = name,
-                packageName = folderId,
-                icon = folderIcon,
-                x = 0f,
-                y = 0f,
-                id = folderId,
-                type = IconType.FOLDER,
-                tileSize = rocks.gorjan.gokixp.wp81.TileSize.MEDIUM.name,
-                tileSizeLandscape = rocks.gorjan.gokixp.wp81.TileSize.MEDIUM.name
-            )
-        )
-        addAppToWP81Folder(app, folderId)
-        showNotification("Added to $name", app.name)
     }
 
     /** Folders whose live tile has been turned off from their menu. */

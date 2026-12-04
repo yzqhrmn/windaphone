@@ -464,21 +464,90 @@ class UserDictionary private constructor(private val file: File) {
         return text.toString()
     }
 
+    /**
+     * Takes from [other] whatever belongs to [language]'s alphabet, for the one-off move from
+     * the single shared file to one file per language. Counts are kept as they were.
+     */
+    @Synchronized
+    internal fun seedFrom(other: UserDictionary, language: String) {
+        val theirs = synchronized(other) {
+            Triple(HashMap(other.words), other.pairs.mapValues { HashMap(it.value) }, HashSet(other.added))
+        }
+        for ((word, count) in theirs.first) if (fits(word, language)) words[word] = count
+        for ((previous, followers) in theirs.second) {
+            if (!fits(previous, language)) continue
+            val kept = followers.filterKeys { fits(it, language) }
+            if (kept.isNotEmpty()) pairs.getOrPut(previous) { HashMap() }.putAll(kept)
+        }
+        for (word in theirs.third) if (fits(word, language)) added.add(word)
+        blockedWords = other.blockedWords.filter { fits(it, language) }.toSet()
+        blockedPairs = other.blockedPairs.filter { fits(it.substringBefore('\t'), language) }.toSet()
+        dirty.set(true)
+    }
+
     companion object {
 
-        @Volatile
-        private var shared: UserDictionary? = null
+        private val shared = HashMap<String, UserDictionary>()
 
         /**
-         * The one copy in this process. The keyboard and its settings page both live in the
-         * `:keyboard` process, and two copies would each write the file over the other's changes.
+         * The learned words for one language, one copy per language in this process.
+         *
+         * One file per language because one file for all of them taught the keyboard to offer
+         * Russian words while somebody typed Azerbaijani: everything learned was a candidate
+         * under every layout. The keyboard and its settings page both live in the `:keyboard`
+         * process, and two copies of a file would each write it over the other's changes.
+         *
+         * @param language a bare ISO code, `az`; empty is taken as English.
          */
-        fun open(context: Context): UserDictionary = shared ?: synchronized(this) {
-            shared ?: run {
+        fun open(context: Context, language: String): UserDictionary = synchronized(this) {
+            val key = language.ifEmpty { "en" }
+            shared[key] ?: run {
                 // See the class note: this directory, and not filesDir, because the default
                 // backup configuration would copy filesDir to the cloud.
-                val file = File(context.applicationContext.noBackupFilesDir, "keyboard-learned.txt")
-                UserDictionary(file).apply { load() }.also { shared = it }
+                val dir = context.applicationContext.noBackupFilesDir
+                val file = File(dir, "keyboard-learned-$key.txt")
+                val fresh = !file.exists()
+                val dictionary = UserDictionary(file).apply { load() }
+                // Before languages had files of their own everything went into one. Its words
+                // are shared out by alphabet the first time each language is opened, and the
+                // old file is left where it is for the languages still to come.
+                val legacy = File(dir, LEGACY_FILE)
+                if (fresh && legacy.exists()) {
+                    dictionary.seedFrom(UserDictionary(legacy).apply { load() }, key)
+                    dictionary.flush()
+                }
+                dictionary.also { shared[key] = it }
+            }
+        }
+
+        /** Every language that has learned anything on this phone. */
+        fun languages(context: Context): List<String> =
+            context.applicationContext.noBackupFilesDir.listFiles().orEmpty()
+                .mapNotNull { f ->
+                    f.name.removePrefix("keyboard-learned-").removeSuffix(".txt")
+                        .takeIf { f.name.startsWith("keyboard-learned-") && f.name.endsWith(".txt") }
+                }
+                .sorted()
+
+        /** Writes every language's file that has changed. */
+        fun flushAll() = synchronized(this) { shared.values.forEach { it.flush() } }
+
+        private const val LEGACY_FILE = "keyboard-learned.txt"
+
+        private val CYRILLIC = setOf("ru", "uk", "be", "bg", "mk", "sr", "kk", "ky", "tg", "mn")
+
+        /**
+         * Whether [word] is written in [language]'s alphabet. Only the alphabet: Latin words
+         * fit English and Azerbaijani alike, and which of them a word belongs to is only
+         * settled by where it is typed from now on.
+         */
+        internal fun fits(word: String, language: String): Boolean {
+            val first = word.firstOrNull { it.isLetter() } ?: return false
+            val script = Character.UnicodeScript.of(first.code)
+            return when (language) {
+                in CYRILLIC -> script == Character.UnicodeScript.CYRILLIC
+                "el" -> script == Character.UnicodeScript.GREEK
+                else -> script == Character.UnicodeScript.LATIN
             }
         }
 

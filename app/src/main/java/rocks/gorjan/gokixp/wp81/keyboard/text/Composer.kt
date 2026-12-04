@@ -155,15 +155,58 @@ class Composer {
      *  - Nothing was typed that is not a letter. A word with a digit or a symbol in it is a
      *    password, a code or a URL, none of which anybody wants respelled.
      */
-    fun shouldAutocorrect(candidate: String?, typedIsAWord: Boolean): Boolean {
+    fun shouldAutocorrect(
+        candidate: String?,
+        typedIsAWord: Boolean,
+        careful: Boolean = false,
+        stemKnown: Boolean = false
+    ): Boolean {
         val word = candidate ?: return false
         if (typedIsAWord) return false
         if (typed.length < MIN_LENGTH) return false
         if (word.equals(typed, ignoreCase = true)) return false
-        return typed.all { it.isLetter() || it == '\'' }
+        if (!typed.all { it.isLetter() || it == '\'' }) return false
+        // A language that builds words from endings - Azerbaijani, Russian - has far more
+        // real words than any list can hold, so "not in the list" is weak evidence of a typo.
+        // There a word whose start is already a known word is taken as that word with endings
+        // and left alone, and only a slip of one letter is fixed.
+        if (careful) {
+            if (stemKnown) return false
+            if (editDistance(typed.lowercase(), word.lowercase()) > 1) return false
+        }
+        return true
     }
 
-    private companion object {
+    companion object {
+        /**
+         * Edits between [a] and [b]: a letter put in, taken out, changed, or two neighbours
+         * swapped. Gives up past a length difference of 2, which is past anything asked.
+         */
+        fun editDistance(a: String, b: String): Int {
+            if (kotlin.math.abs(a.length - b.length) > 2) return 3
+            val d = Array(a.length + 1) { IntArray(b.length + 1) }
+            for (i in 0..a.length) d[i][0] = i
+            for (j in 0..b.length) d[0][j] = j
+            for (i in 1..a.length) for (j in 1..b.length) {
+                val cost = if (a[i - 1] == b[j - 1]) 0 else 1
+                var v = minOf(d[i - 1][j] + 1, d[i][j - 1] + 1, d[i - 1][j - 1] + cost)
+                if (i > 1 && j > 1 && a[i - 1] == b[j - 2] && a[i - 2] == b[j - 1]) {
+                    v = minOf(v, d[i - 2][j - 2] + 1)
+                }
+                d[i][j] = v
+            }
+            return d[a.length][b.length]
+        }
+
+        /** Languages whose words are built from endings. See [shouldAutocorrect]. */
+        val INFLECTED = setOf(
+            "az", "tr", "kk", "ky", "uz", "ru", "uk", "be", "bg", "mk", "sr", "hr", "bs", "sl",
+            "pl", "cs", "sk", "fi", "et", "hu", "lt", "lv", "ka", "hy"
+        )
+
+        /** Shortest start of a word taken as a stem. Shorter ones match nearly anything. */
+        const val MIN_STEM = 4
+
         /** Below this, a correction is a guess. See [Suggester]'s own budget for the same rule. */
         const val MIN_LENGTH = 3
     }
