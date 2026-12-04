@@ -806,7 +806,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
          * app with a different application id, so it would install alongside rather than
          * over, and the person would end up with two launchers and no update.
          */
-        const val GITHUB_REPO = "jovanovski/windowsphonelauncher"
+        const val GITHUB_REPO = "yzqhrmn/windaphone"
 
         /** Which of [RETIRED_SYSTEM_APPS] have already been swept out of the user's arrangement. */
         private const val KEY_RETIRED_APPS_PURGED = "retired_system_apps_purged"
