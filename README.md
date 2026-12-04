@@ -5,6 +5,8 @@
 > all credit for the original shell, apps and design goes to him. This fork adds a lot on top of it. See [What changed compared to the original](#what-changed-compared-to-the-original)
 > for everything new, and [the project page](landing_page/index.html) for a tour.
 
+If you enjoy Windaphone, you can support its development: [!["Buy Me A Coffee"](https://www.buymeacoffee.com/assets/img/custom_images/orange_img.png)](https://buymeacoffee.com/yzqhrmn)
+
 ![Windows Launcher Preview](https://i.imgur.com/v9LR4vI.jpeg)
 
 This is a Windows Phone 8.1 inspired launcher for Android 10+, which tries to faithfully recreate the Metro shell - the wall of live tiles, the app list, the three keys along the bottom - on modern phones. Feel free to grab a pre-compiled APK from the Releases tab or download and build the project yourself.
