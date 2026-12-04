@@ -55,9 +55,26 @@ class WP81TaskSwitcher(context: Context, private var palette: WP81Palette) : Fra
     fun show(tasks: List<Task>, commands: List<Command>) {
         column.removeAllViews()
         if (tasks.isEmpty()) {
+            // With the service off nothing is being recorded, and "nothing yet" would wait
+            // forever. Android turns it off without asking - Samsung does on an app update -
+            // so say so, and take the tap straight to the switch.
+            val serviceOff = !rocks.gorjan.gokixp.LockScreenAccessibilityService.isServiceEnabled()
             column.addView(TextView(context).apply {
-                text = "nothing yet - apps appear here once the launcher's accessibility " +
-                    "service has seen them open"
+                text = if (serviceOff)
+                    "the launcher's accessibility service is off, so no apps are being " +
+                        "recorded. tap here to turn it back on."
+                else "nothing yet - apps appear here once you open them"
+                if (serviceOff) {
+                    isClickable = true
+                    setOnClickListener {
+                        try {
+                            context.startActivity(
+                                android.content.Intent(android.provider.Settings.ACTION_ACCESSIBILITY_SETTINGS)
+                                    .addFlags(android.content.Intent.FLAG_ACTIVITY_NEW_TASK)
+                            )
+                        } catch (_: Exception) {}
+                    }
+                }
                 textSize = 15f
                 typeface = font(R.font.segoeui_regular)
                 setTextColor(palette.foregroundSubtle)

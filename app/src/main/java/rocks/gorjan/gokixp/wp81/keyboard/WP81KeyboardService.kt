@@ -2263,19 +2263,31 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
         // Backspace straight after a correction means "no, I meant what I typed" - so it puts
         // the typed word back rather than nibbling a character off the keyboard's guess. A
         // keyboard that gets this wrong makes every unwanted correction into a fight.
+        //
+        // What is taken out is read from the field, not assumed to be the correction and one
+        // space: a field that trimmed, doubled or never got that space left the first letter
+        // of the correction behind, and `test many` came back as `ttest many`. If the
+        // correction is not right behind the caret any more, this is a plain backspace.
         composer.takeUndo()?.let { (applied, original) ->
-            try {
-                ic.deleteSurroundingText(applied.length + 1, 0)
-                ic.commitText("$original ", 1)
-            } catch (e: Exception) {
+            val tail = ask { ic.getTextBeforeCursor(applied.length + UNDO_LOOK, 0) }?.toString()
+            val at = tail?.lastIndexOf(applied, ignoreCase = true) ?: -1
+            val after = if (at >= 0) tail!!.substring(at + applied.length) else null
+            if (after != null && after.isBlank()) {
+                try {
+                    ic.beginBatchEdit()
+                    ic.deleteSurroundingText(tail!!.length - at, 0)
+                    ic.commitText(original + after, 1)
+                    ic.endBatchEdit()
+                } catch (e: Exception) {
+                    return
+                }
+                // Learned, because the user has now said twice that this is a word.
+                if (!privateField) learned?.addWord(original)
+                recentCorrection = null
+                previousWord = original
+                refreshCandidates()
                 return
             }
-            // Learned, because the user has now said twice that this is a word.
-            if (!privateField) learned?.addWord(original)
-            recentCorrection = null
-            previousWord = original
-            refreshCandidates()
-            return
         }
 
         // Inside the word being typed, the deletion is of composing text.
@@ -3255,6 +3267,9 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
             "settings" to "appbar.settings.svg",
             CandidateBar.VOICE_TOOL to "appbar.microphone.svg"
         )
+
+        /** Room past a correction, when looking for it behind the caret: its space or two. */
+        const val UNDO_LOOK = 3
 
         /** How many steps undo can go back. */
         const val UNDO_STEPS = 30

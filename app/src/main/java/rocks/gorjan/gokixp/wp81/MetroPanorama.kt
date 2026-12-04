@@ -602,6 +602,20 @@ class MetroPanorama(
         private var startOffset = 0f
         private var velocity: VelocityTracker? = null
 
+        /**
+         * Held to its own top and bottom, and nothing else. Left and right stay open, so a
+         * page can still run back over the margin to the screen's edge - but a list
+         * scrolled up must not be drawn on up over the headers and the title above it.
+         * With nothing clipping it here, News drew its stories through "news" and the
+         * section name, one on top of the other.
+         */
+        override fun dispatchDraw(canvas: android.graphics.Canvas) {
+            val save = canvas.save()
+            canvas.clipRect(-width.toFloat(), 0f, width * 2f, height.toFloat())
+            super.dispatchDraw(canvas)
+            canvas.restoreToCount(save)
+        }
+
         override fun onInterceptTouchEvent(ev: MotionEvent): Boolean {
             when (ev.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {

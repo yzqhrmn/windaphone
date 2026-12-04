@@ -248,6 +248,66 @@ class UserDictionary private constructor(private val file: File) {
     @Synchronized
     fun addedWords(): List<String> = added.sorted()
 
+    /**
+     * Everything picked up from typing, for a backup file the user asked to include it in:
+     * each word and how often, each pair and how often, and what was thrown in the bin.
+     *
+     * The same thing the file on the phone holds, but only ever written out when somebody
+     * chooses to - see the class note on why it is kept out of the cloud backup.
+     */
+    @Synchronized
+    fun exportLearned(): Map<String, Any> = linkedMapOf(
+        "words" to words.entries.sortedByDescending { it.value }.take(MAX_WORDS)
+            .associate { it.key to it.value },
+        "pairs" to pairs.flatMap { (previous, followers) ->
+            followers.entries.sortedByDescending { it.value }.take(MAX_FOLLOWERS)
+                .map { listOf(previous, it.key, it.value) }
+        }.sortedByDescending { it[2] as Int }.take(MAX_PAIRS),
+        "blocked" to blockedWords.sorted(),
+        "blockedPairs" to blockedPairs.map { it.split('\t') }
+    )
+
+    /**
+     * Folds a backup's learned typing into what is already here.
+     *
+     * Merged, never replaced: typing done on this phone since the file was made is kept. A
+     * count already here and in the file takes the larger of the two rather than their sum,
+     * so loading the same file twice does not make every word count double.
+     */
+    @Synchronized
+    fun mergeLearned(learned: Map<*, *>) {
+        val blocked = HashSet(blockedWords)
+        val blockedTogether = HashSet(blockedPairs)
+        (learned["blocked"] as? List<*>)?.filterIsInstance<String>()
+            ?.filter { worthLearning(it) && it !in added }
+            ?.forEach { blocked.add(it.lowercase()) }
+        (learned["blockedPairs"] as? List<*>)?.forEach { pair ->
+            val parts = (pair as? List<*>)?.filterIsInstance<String>() ?: return@forEach
+            if (parts.size == 2) blockedTogether.add(parts[0].lowercase() + "\t" + parts[1].lowercase())
+        }
+        (learned["words"] as? Map<*, *>)?.forEach { (word, count) ->
+            val key = (word as? String)?.lowercase() ?: return@forEach
+            val n = (count as? Number)?.toInt() ?: return@forEach
+            if (n <= 0 || !worthLearning(key) || key in blocked) return@forEach
+            words[key] = maxOf(words[key] ?: 0, n)
+        }
+        (learned["pairs"] as? List<*>)?.forEach { entry ->
+            val parts = entry as? List<*> ?: return@forEach
+            if (parts.size != 3) return@forEach
+            val previous = (parts[0] as? String)?.lowercase() ?: return@forEach
+            val next = (parts[1] as? String)?.lowercase() ?: return@forEach
+            val n = (parts[2] as? Number)?.toInt() ?: return@forEach
+            if (n <= 0 || !worthLearning(previous) || !worthLearning(next)) return@forEach
+            if (previous in blocked || next in blocked || "$previous\t$next" in blockedTogether) return@forEach
+            val followers = pairs.getOrPut(previous) { HashMap() }
+            followers[next] = maxOf(followers[next] ?: 0, n)
+        }
+        blockedWords = cap(blocked)
+        blockedPairs = blockedTogether
+        if (words.size > MAX_WORDS * 2) prune()
+        dirty.set(true)
+    }
+
     /** Whether anything was ever learned about [word], so the bin can say what it did. */
     @Synchronized
     fun knowsAnythingAbout(word: String, after: String?): Boolean {

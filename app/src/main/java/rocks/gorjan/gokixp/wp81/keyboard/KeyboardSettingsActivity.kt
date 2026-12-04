@@ -1147,6 +1147,9 @@ class KeyboardSettingsActivity : Activity() {
 
     // ---------------------------------------------------------------- backup
 
+    /** Whether the next save or share carries the learned typing. See [backupPage]. */
+    private var includeLearned = false
+
     /** Save, load or share the keyboard's settings as a file. */
     private fun backupPage(): View {
         fun action(title: String, note: String, run: () -> Unit) = LinearLayout(this).apply {
@@ -1157,8 +1160,21 @@ class KeyboardSettingsActivity : Activity() {
             isClickable = true
             setOnClickListener { run() }
         }
+        // Off each time the page opens: what was typed goes into a file only when asked,
+        // for that one save or share.
+        val learnedToggle = MetroToggle(this, palette).apply {
+            set(includeLearned, animated = false)
+            onChanged = { includeLearned = it }
+        }
         return LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
+            addView(row(
+                "include what the keyboard learned",
+                "the words you type, how often, and which word follows which, so a new phone " +
+                    "or a reinstall suggests like this one. the file then holds what you typed: " +
+                    "keep it somewhere private. loading it adds to what is learned here.",
+                learnedToggle
+            ), wide())
             addView(action("save keyboard settings to a file",
                 "theme, languages, typing, size, tools and added words") {
                 try {
@@ -1187,7 +1203,8 @@ class KeyboardSettingsActivity : Activity() {
                 try {
                     rocks.gorjan.gokixp.ShareFile.share(
                         this@KeyboardSettingsActivity, KeyboardBackup.fileName(),
-                        KeyboardBackup.snapshot(this@KeyboardSettingsActivity), "share keyboard settings"
+                        KeyboardBackup.snapshot(this@KeyboardSettingsActivity, includeLearned),
+                        "share keyboard settings"
                     )
                 } catch (e: Exception) {
                     toast("that could not be shared")
@@ -1207,7 +1224,7 @@ class KeyboardSettingsActivity : Activity() {
         when (requestCode) {
             REQUEST_SAVE -> try {
                 contentResolver.openOutputStream(uri)?.use {
-                    it.write(KeyboardBackup.snapshot(this).toByteArray())
+                    it.write(KeyboardBackup.snapshot(this, includeLearned).toByteArray())
                 }
                 toast("keyboard settings saved")
             } catch (e: Exception) {

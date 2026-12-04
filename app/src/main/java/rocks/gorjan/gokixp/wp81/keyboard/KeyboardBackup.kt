@@ -14,8 +14,9 @@ import java.util.Locale
  * The keyboard's settings alone, as one JSON file: theme, languages, typing, size, tools,
  * and the words added to the dictionary on purpose.
  *
- * Not the clipboard history, and not the words merely picked up from typing - those are what
- * was typed, not how the keyboard is set up, and do not belong in a file that gets shared.
+ * Not the clipboard history. The words picked up from typing only when asked for: they are
+ * what was typed, not how the keyboard is set up, so they stay out of a file unless the user
+ * chooses to carry them to a new phone or a reinstall.
  * Runs in the `:keyboard` process, which owns the keyboard's preference file.
  */
 object KeyboardBackup {
@@ -29,14 +30,17 @@ object KeyboardBackup {
     private fun prefs(context: Context) =
         context.getSharedPreferences(WP81Settings.KEYBOARD_PREFS_FILE, Context.MODE_PRIVATE)
 
-    fun snapshot(context: Context): String {
-        val doc = linkedMapOf(
+    /** @param withLearned also write what the keyboard learned from typing. */
+    fun snapshot(context: Context, withLearned: Boolean = false): String {
+        val dictionary = UserDictionary.open(context)
+        val doc = linkedMapOf<String, Any>(
             "kind" to KIND,
             "format" to FORMAT,
             "created" to System.currentTimeMillis(),
             "prefs" to PrefsBackup.toMap(prefs(context), skip = DEVICE_KEYS),
-            "words" to UserDictionary.open(context).addedWords()
+            "words" to dictionary.addedWords()
         )
+        if (withLearned) doc["learned"] = dictionary.exportLearned()
         return GsonBuilder().setPrettyPrinting().create().toJson(doc)
     }
 
@@ -49,6 +53,7 @@ object KeyboardBackup {
         PrefsBackup.restore(prefs(context), parsed, keep = DEVICE_KEYS)
         val dictionary = UserDictionary.open(context)
         (doc["words"] as? List<*>)?.filterIsInstance<String>()?.forEach { dictionary.addWord(it) }
+        (doc["learned"] as? Map<*, *>)?.let { dictionary.mergeLearned(it) }
         dictionary.flush()
     }
 
