@@ -46,7 +46,7 @@ class MetroToggle(
     init {
         isClickable = true
         setOnClickListener {
-            Haptics.tap(it)
+            Haptics.toggle(it, !on)
             set(!on, animated = true)
             onChanged?.invoke(on)
         }

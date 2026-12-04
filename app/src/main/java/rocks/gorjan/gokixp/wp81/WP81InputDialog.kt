@@ -43,6 +43,20 @@ class WP81InputDialog(
 
     private var onAccept: ((String) -> Unit)? = null
 
+    /** The second box, for a new password typed twice. See [askPassword]. */
+    private val confirmField = EditText(context)
+    private val confirmUnderline = View(context)
+
+    /** "show password", under the password boxes. */
+    private val revealRow = LinearLayout(context)
+    private val revealToggle = MetroToggle(context, palette)
+    private val revealLabel = TextView(context)
+
+    /** Set while the prompt is asking for a password; it checks the answer itself. */
+    private var passwordMode: PasswordAsk? = null
+
+    private class PasswordAsk(val confirm: Boolean, val minLength: Int)
+
     init {
         visibility = GONE
         isClickable = true
@@ -78,6 +92,39 @@ class WP81InputDialog(
         panel.addView(underline, LinearLayout.LayoutParams(
             LinearLayout.LayoutParams.MATCH_PARENT, dp(2)))
 
+        confirmField.setSingleLine()
+        confirmField.textSize = 18f
+        confirmField.typeface = ResourcesCompat.getFont(context, R.font.segoeui_regular)
+        confirmField.setPadding(dp(10), dp(9), dp(10), dp(9))
+        confirmField.hint = "confirm password"
+        confirmField.visibility = GONE
+        panel.addView(confirmField, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            .apply { topMargin = dp(12) })
+        confirmUnderline.visibility = GONE
+        panel.addView(confirmUnderline, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, dp(2)))
+
+        revealRow.orientation = LinearLayout.HORIZONTAL
+        revealRow.gravity = Gravity.CENTER_VERTICAL
+        revealRow.setPadding(0, dp(12), 0, 0)
+        revealRow.isClickable = true
+        revealRow.visibility = GONE
+        revealRow.setOnClickListener {
+            revealToggle.set(!revealToggle.isOn(), animated = true)
+            applyReveal()
+        }
+        revealToggle.onChanged = { applyReveal() }
+        revealRow.addView(revealToggle, LinearLayout.LayoutParams(
+            dp(MetroToggle.TRACK_W_DP), dp(MetroToggle.TRACK_H_DP)))
+        revealLabel.text = "show password"
+        revealLabel.textSize = 16f
+        revealLabel.typeface = ResourcesCompat.getFont(context, R.font.segoeui_regular)
+        revealRow.addView(revealLabel, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT, LinearLayout.LayoutParams.WRAP_CONTENT)
+            .apply { marginStart = dp(12) })
+        panel.addView(revealRow, wide())
+
         val commands = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.END
@@ -92,6 +139,21 @@ class WP81InputDialog(
         }
         acceptButton.setOnClickListener {
             val value = field.text.toString().trim()
+            passwordMode?.let { ask ->
+                // Wrong answers keep the prompt up, with what is wrong said where it is.
+                val problem = when {
+                    value.length < ask.minLength -> "use at least ${ask.minLength} characters"
+                    ask.confirm && confirmField.text.toString().trim() != value ->
+                        "the passwords don't match"
+                    else -> null
+                }
+                if (problem != null) {
+                    Haptics.failure(acceptButton)
+                    message.text = problem
+                    message.visibility = VISIBLE
+                    return@setOnClickListener
+                }
+            }
             val callback = onAccept
             dismiss()
             callback?.invoke(value)
@@ -118,6 +180,9 @@ class WP81InputDialog(
      * what goes in the box. [inputType] is for the prompts that are not asking for prose:
      * an address wants the keyboard's slash and no capital at the front of it.
      */
+    /** Told whenever this opens, so the shell can bring its keys back up. */
+    var onOpen: (() -> Unit)? = null
+
     fun show(
         title: String,
         initial: String,
@@ -125,7 +190,10 @@ class WP81InputDialog(
         inputType: Int = SENTENCE,
         onAccept: (String) -> Unit
     ) {
+        onOpen?.invoke()
         this.onAccept = onAccept
+        passwordMode = null
+        hidePasswordParts()
         heading.text = title.lowercase()
         field.hint = hint
         field.inputType = inputType
@@ -156,7 +224,10 @@ class WP81InputDialog(
      * No keyboard: there is nothing to type into.
      */
     fun confirm(title: String, question: String, accept: String, onAccept: () -> Unit) {
+        onOpen?.invoke()
         this.onAccept = { onAccept() }
+        passwordMode = null
+        hidePasswordParts()
         heading.text = title.lowercase()
         message.text = question
         message.visibility = VISIBLE
@@ -165,6 +236,62 @@ class WP81InputDialog(
         acceptButton.text = accept.lowercase()
 
         appear()
+    }
+
+    /**
+     * Asks for a password, hidden as it is typed unless "show password" is switched on.
+     *
+     * With [confirm], a second box asks for it again, and the prompt stays up until the
+     * two agree - a typo in a password nobody can see is a password nobody knows.
+     */
+    fun askPassword(
+        title: String,
+        confirm: Boolean,
+        minLength: Int = 1,
+        onAccept: (String) -> Unit
+    ) {
+        onOpen?.invoke()
+        this.onAccept = onAccept
+        passwordMode = PasswordAsk(confirm, minLength)
+        heading.text = title.lowercase()
+        message.visibility = GONE
+        field.hint = if (confirm) "new password" else "password"
+        field.setText("")
+        confirmField.setText("")
+        field.visibility = VISIBLE
+        underline.visibility = VISIBLE
+        confirmField.visibility = if (confirm) VISIBLE else GONE
+        confirmUnderline.visibility = confirmField.visibility
+        revealRow.visibility = VISIBLE
+        revealToggle.set(false, animated = false)
+        applyReveal()
+        acceptButton.text = "done"
+
+        appear()
+
+        field.requestFocus()
+        field.post {
+            val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE)
+                    as? android.view.inputmethod.InputMethodManager
+            imm?.showSoftInput(field, android.view.inputmethod.InputMethodManager.SHOW_IMPLICIT)
+        }
+    }
+
+    private fun applyReveal() {
+        val type = if (revealToggle.isOn()) VISIBLE_PASSWORD else PASSWORD
+        for (box in listOf(field, confirmField)) {
+            val at = box.selectionEnd
+            box.inputType = type
+            // Setting the type resets the font and the cursor; both put back.
+            box.typeface = ResourcesCompat.getFont(context, R.font.segoeui_regular)
+            if (at >= 0) box.setSelection(at.coerceAtMost(box.text.length))
+        }
+    }
+
+    private fun hidePasswordParts() {
+        confirmField.visibility = GONE
+        confirmUnderline.visibility = GONE
+        revealRow.visibility = GONE
     }
 
     /** The dim and the panel's rise, shared by both kinds of prompt. */
@@ -186,6 +313,9 @@ class WP81InputDialog(
         imm?.hideSoftInputFromWindow(field.windowToken ?: windowToken, 0)
         field.clearFocus()
         onAccept = null
+        passwordMode = null
+        field.setText("")
+        confirmField.setText("")
         animate().alpha(0f).setDuration(120).withEndAction {
             visibility = GONE
             alpha = 1f
@@ -200,7 +330,11 @@ class WP81InputDialog(
         heading.setTextColor(p.foreground)
         message.setTextColor(p.foreground)
         p.applyToField(field)
+        p.applyToField(confirmField)
         underline.setBackgroundColor(p.accent)
+        confirmUnderline.setBackgroundColor(p.accent)
+        revealLabel.setTextColor(p.foreground)
+        revealToggle.applyPalette(p)
         acceptButton.setTextColor(p.accent)
         cancelButton.setTextColor(p.foregroundSubtle)
     }
@@ -215,5 +349,10 @@ class WP81InputDialog(
 
         /** And what an address asks for: no capital, and the keyboard's slash to hand. */
         const val ADDRESS = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_URI
+
+        private const val PASSWORD =
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_PASSWORD
+        private const val VISIBLE_PASSWORD =
+            InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_VARIATION_VISIBLE_PASSWORD
     }
 }

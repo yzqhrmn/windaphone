@@ -327,7 +327,6 @@ class StartScreenView(
         EDGE_SWIPE_DP * PULL_DOWN_FACTOR * resources.displayMetrics.density
     }
 
-
     // Resize-handle drag state
     private var resizeTouchRawX = 0f
     private var resizeTouchRawY = 0f
@@ -1111,7 +1110,6 @@ class StartScreenView(
      */
     private var foldRestore: List<FolderPreviewView.Entry> = emptyList()
 
-
     private fun toggleFolder(tile: Tile) {
         if (openFolderId == tile.id) closeFolder() else onFolderOpened?.invoke(tile)
     }
@@ -1623,9 +1621,51 @@ class StartScreenView(
 
     fun resizeTile(tile: Tile) {
         tile.size = tile.size.next()
-        forEachTileView { if (it.tile.id == tile.id) it.applySize() }
+        Haptics.tick(this)
+        forEachTileView {
+            if (it.tile.id == tile.id) {
+                val v = it
+                resizeAnimated(v, gridOf(v)) { v.applySize() }
+            }
+        }
         grid.requestLayout()
         commit()
+    }
+
+    /**
+     * Runs a change of [view]'s size and animates it there instead of letting it pop.
+     *
+     * The neighbours it pushed slide to their new slots as any reflow does, and the tile
+     * itself grows or shrinks from its old corner and box to its new ones: laid out at the
+     * new size at once, then drawn scaled back to the old one and let go.
+     */
+    private fun resizeAnimated(view: TileView, home: TileGridLayout, change: () -> Unit) {
+        val oldW = view.width
+        val oldH = view.height
+        // A tile already drawn scaled (one being carried) has a scale of its own to keep.
+        val plain = view.scaleX == 1f && view.scaleY == 1f
+        reflow(home, change)
+        if (!plain || oldW <= 0 || oldH <= 0) return
+        home.post {
+            val newW = view.width
+            val newH = view.height
+            if (newW <= 0 || newH <= 0 || (newW == oldW && newH == oldH)) return@post
+            view.animate().cancel()
+            view.pivotX = 0f
+            view.pivotY = 0f
+            view.scaleX = oldW.toFloat() / newW
+            view.scaleY = oldH.toFloat() / newH
+            view.animate()
+                .scaleX(1f).scaleY(1f)
+                .translationX(0f).translationY(0f)
+                .setDuration(RESIZE_MS)
+                .setInterpolator(DecelerateInterpolator())
+                .withEndAction {
+                    view.pivotX = view.width / 2f
+                    view.pivotY = view.height / 2f
+                }
+                .start()
+        }
     }
 
     private fun reindex() = tiles.forEachIndexed { i, t -> t.index = i }
@@ -1738,8 +1778,10 @@ class StartScreenView(
                 )
                 if (wanted != view.tile.size) {
                     view.tile.size = wanted
-                    view.applySize()
-                    home.requestLayout()
+                    // One buzz per size the drag snaps to, so each step is felt under the
+                    // finger that is covering the tile.
+                    Haptics.tick(view)
+                    resizeAnimated(view, home) { view.applySize() }
                 }
             }
             MotionEvent.ACTION_UP -> {
@@ -1768,17 +1810,19 @@ class StartScreenView(
         val oldTop = view.top
         val cell = view.width / view.tile.size.cols.coerceAtLeast(1)
         view.tile.size = next
-        view.applySize()
-        // Where the grown tile should sit: its right edge where it was, or as far right
-        // as the wall goes, and its top where it was.
-        val wantW = cell * next.cols
-        val wantH = cell * next.rows
-        val centreX = (oldRight.coerceAtMost(home.width) - wantW / 2f).coerceAtLeast(wantW / 2f)
-        val centreY = oldTop + wantH / 2f
-        val from = home.indexOfChild(view)
-        val to = home.dropIndexFor(view, centreX, centreY)
-        if (from >= 0 && to >= 0 && to != from) place(view, home, from, to)
-        else home.requestLayout()
+        Haptics.tick(view)
+        resizeAnimated(view, home) {
+            view.applySize()
+            // Where the grown tile should sit: its right edge where it was, or as far right
+            // as the wall goes, and its top where it was.
+            val wantW = cell * next.cols
+            val wantH = cell * next.rows
+            val centreX = (oldRight.coerceAtMost(home.width) - wantW / 2f).coerceAtLeast(wantW / 2f)
+            val centreY = oldTop + wantH / 2f
+            val from = home.indexOfChild(view)
+            val to = home.dropIndexFor(view, centreX, centreY)
+            if (from >= 0 && to >= 0 && to != from) place(view, home, from, to)
+        }
         commit()
     }
 
@@ -1788,6 +1832,7 @@ class StartScreenView(
         dragView = view
         forgetPendingReorder()
         dragStartedInBand = gridOf(view) !== grid
+        Haptics.pickUp(view)
         onDragBegan?.invoke()
         view.elevation = DRAG_ELEVATION
         view.animate().scaleX(DRAG_SCALE).scaleY(DRAG_SCALE).setDuration(120).start()
@@ -2224,7 +2269,6 @@ class StartScreenView(
         settledFrom = -1
     }
 
-
     /**
      * Decides what a drag hovering somewhere means, and does it.
      *
@@ -2340,6 +2384,7 @@ class StartScreenView(
     /** Moves a tile within whichever grid holds it, sliding what it displaces. */
     private fun place(view: TileView, home: TileGridLayout, from: Int, to: Int) {
         if (home !== grid) {
+            if (dragView != null) Haptics.tick(this)
             reflow(home) {
                 home.removeViewAt(from)
                 home.addView(view, to)
@@ -2732,9 +2777,10 @@ class StartScreenView(
 
     private fun isScrolledToBottom(): Boolean = scrollY >= scrollRange()
 
-
     private fun moveTile(from: Int, to: Int) {
         if (from !in tiles.indices || to !in tiles.indices) return
+        // A slot passed under a carried tile is a step felt under the finger.
+        if (dragView != null) Haptics.tick(this)
         reflow(grid) {
             val tile = tiles.removeAt(from)
             tiles.add(to, tile)
@@ -2866,6 +2912,7 @@ class StartScreenView(
         // the hand had aimed and the one thrown away, and the tile was left standing
         // wherever the dwell had last put it while the wall claimed it was somewhere else.
         val filed = fileOnDrop(view)
+        Haptics.drop(view)
         dragView = null
         forgetPendingReorder()
 
@@ -3403,8 +3450,6 @@ class StartScreenView(
         }
     }
 
-
-
     /** Hands each tile its current notifications. */
     fun setNotifications(lookup: (Tile) -> List<TileView.Line>) {
         forEachTileView { it.setNotifications(lookup(it.tile)) }
@@ -3608,16 +3653,10 @@ class StartScreenView(
          */
         private const val FOLD_APPROACH_MS = 280L
 
-
         private const val ENTRANCE_STAGGER_MS = 19L
-        private const val ENTRANCE_OFFSET_DP = 24f
-        private const val FLIP_STAGGER_MS = 220L
 
         /** How long one tile takes to swing in, and how far it comes from. */
         private const val TURNSTILE_IN_MS = 200L
-
-        /** How far a leaving tile travels up and left as it turns away. */
-        private const val TURNSTILE_OUT_OFFSET_DP = 40f
 
         /**
          * How far into the turnstile an installed app is opened.
@@ -3707,6 +3746,7 @@ class StartScreenView(
 
         /** How long a displaced tile takes to slide into its new slot. */
         private const val REFLOW_MS = 160L
+        private const val RESIZE_MS = 200L
 
         /** Minimum gap between reorders, so the grid settles before it moves again. */
         private const val REORDER_COOLDOWN_MS = 180L
@@ -3721,7 +3761,6 @@ class StartScreenView(
          * that a tile flicked across it leaves the ones it crosses alone.
          */
         private const val REORDER_DWELL_MS = 100L
-
 
         /**
          * Target travel of the Start background relative to the tiles, 0 to 1. Low enough

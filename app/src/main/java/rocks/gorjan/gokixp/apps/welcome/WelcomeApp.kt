@@ -503,7 +503,7 @@ class WelcomeApp(
             "everything installed" to
                 "Swipe left from Start for the full app list.",
             "live tiles" to
-                "People, Weather, Files & Photos and News turn themselves over with whatever " +
+                "People, Weather, Photos and News turn themselves over with whatever " +
                     "is new - a face, tomorrow's forecast, a photo, a headline.",
             "the keyboard" to
                 "Enable this app's keyboard in Android's settings and you get the Windows " +

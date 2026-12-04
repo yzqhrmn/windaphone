@@ -294,7 +294,6 @@ class WP81SettingsView(
     private val pivotPageViews = mutableListOf<View?>()
     private val pivotTitles = mutableListOf<String>()
 
-
     private val accentGrid = LinearLayout(context)
     private val backgroundRow = LinearLayout(context)
     private val wallpaperStrip = LinearLayout(context)
@@ -893,6 +892,30 @@ class WP81SettingsView(
      * Off, the list arrives as a list; search is still the key on the strip and the
      * button at the top of the rail. See WP81Shell.searchOnAppListOpen.
      */
+    /** Fired when the hidden apps' password row is tapped: set it, or change it. */
+    var onHiddenPassword: (() -> Unit)? = null
+
+    /** Fired when the hidden apps' password is to be taken off. */
+    var onHiddenPasswordRemove: (() -> Unit)? = null
+
+    /** Fired when fingerprint or face is allowed, or not, in place of the password. */
+    var onHiddenBiometricChanged: ((Boolean) -> Unit)? = null
+
+    private val hiddenPasswordRow = ActionRow("password for hidden apps") { _ -> onHiddenPassword?.invoke() }
+    private val hiddenRemoveRow = ActionRow("remove password") { _ -> onHiddenPasswordRemove?.invoke() }
+    private val hiddenBiometricRow =
+        SwitchRow("unlock with fingerprint or face") { on -> onHiddenBiometricChanged?.invoke(on) }
+
+    /** Seeds the hidden apps' lock rows with where things stand. */
+    fun setHiddenLock(hasPassword: Boolean, biometricOn: Boolean, biometricAvailable: Boolean) {
+        hiddenPasswordRow.setDetail(
+            if (hasPassword) "set - tap to change. search \"${HiddenAppsLock.QUERY}\" to see them"
+            else "not set - you'll be asked to make one the first time you search \"${HiddenAppsLock.QUERY}\"")
+        hiddenRemoveRow.view.visibility = if (hasPassword) VISIBLE else GONE
+        hiddenBiometricRow.set(biometricOn)
+        hiddenBiometricRow.setVisible(biometricAvailable)
+    }
+
     private val appListSearchRow =
         SwitchRow("focus the search box") { on -> onAppListSearchFocusChanged?.invoke(on) }
 
@@ -1184,7 +1207,7 @@ class WP81SettingsView(
         browser.addView(openLinksRow.view, wide())
         browser.addView(defaultBrowserRow.view, wide())
 
-        // -------------------------------------------------------------- files & photos
+        // -------------------------------------------------------------- photos
         val files = categoryColumn(Category.FILES)
         files.addView(sectionLabel("photos tile"), wide())
         files.addView(photoTileVideosRow.view, wide())
@@ -1193,6 +1216,10 @@ class WP81SettingsView(
         val appList = categoryColumn(Category.APP_LIST)
         appList.addView(sectionLabel("search"), wide())
         appList.addView(appListSearchRow.view, wide())
+        appList.addView(sectionLabel("hidden apps"), wide())
+        appList.addView(hiddenPasswordRow.view, wide())
+        appList.addView(hiddenBiometricRow.view, wide())
+        appList.addView(hiddenRemoveRow.view, wide())
 
         // -------------------------------------------------------------- search
         val search = categoryColumn(Category.SEARCH)
@@ -1343,7 +1370,6 @@ class WP81SettingsView(
         clipToPadding = false
     }
 
-
     // ------------------------------------------------------------ search
 
     /** The search band and its results, while one is open. */
@@ -1362,7 +1388,9 @@ class WP81SettingsView(
             page ?: continue
             val seen = mutableSetOf<String>()
             fun walk(v: View) {
-                if (v.visibility != VISIBLE) return
+                // The page itself may be hidden while it is off to one side, or while
+                // the whole settings page is closed and the app list is asking.
+                if (v !== page && v.visibility != VISIBLE) return
                 if (v is android.widget.EditText) return
                 if (v is TextView) {
                     val text = v.text?.toString()?.trim().orEmpty()
@@ -1375,6 +1403,15 @@ class WP81SettingsView(
             walk(page)
         }
         return found
+    }
+
+    /** Every settings line with its page's name, for the app list's search. */
+    fun searchRows(): List<PhoneSearch.LauncherRow> =
+        searchables().map { PhoneSearch.LauncherRow(it.text, pivotTitles.getOrNull(it.page).orEmpty()) }
+
+    /** Turns to the settings line reading [text] and flashes it. */
+    fun reveal(text: String) {
+        searchables().firstOrNull { it.text == text }?.let { jumpTo(it) }
     }
 
     /** Opens a box over the pages: type, and the settings with those words are listed. */
@@ -1565,25 +1602,6 @@ class WP81SettingsView(
     override fun onSizeChanged(w: Int, h: Int, oldw: Int, oldh: Int) {
         super.onSizeChanged(w, h, oldw, oldh)
         // The pivot is the layout on both screens; the side-by-side panes are retired.
-    }
-
-    private fun applyPaneMode(wide: Boolean, width: Int) {
-        twoPane = wide
-        pageHeader.setBackVisible(!wide)
-        if (wide) {
-            val left = width * 45 / 100
-            rootScroll.layoutParams = LayoutParams(left, LayoutParams.MATCH_PARENT, Gravity.START)
-            pageScroll.layoutParams = LayoutParams(width - left, LayoutParams.MATCH_PARENT, Gravity.END)
-            pageScroll.visibility = VISIBLE
-            pageScroll.alpha = 1f
-            pageScroll.translationX = 0f
-            showCategory(shownCategory ?: Category.THEME)
-        } else {
-            rootScroll.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
-            pageScroll.layoutParams = LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT)
-            markActive(null)
-            if (shownCategory == null) pageScroll.visibility = GONE
-        }
     }
 
     /** The active name stands a little left of the rest, and a little larger. */
@@ -2493,6 +2511,9 @@ class WP81SettingsView(
         for (row in categoryRows.values) row.repaint()
         for ((row, _) in permissionRows) row.repaint()
         appListSearchRow.repaint()
+        hiddenPasswordRow.repaint()
+        hiddenRemoveRow.repaint()
+        hiddenBiometricRow.repaint()
         photoTileVideosRow.repaint()
         blurLabel.setTextColor(p.accent)
         dimLabel.setTextColor(p.accent)
@@ -2599,7 +2620,7 @@ class WP81SettingsView(
         ICONS("icons", "stylised logos, replace an app's icon"),
         WALLPAPER("wallpaper", "picture, blur, dim, drift, tile colors"),
         BROWSER("internet explorer", "where links open"),
-        FILES("files & photos", "what the photos tile shows"),
+        FILES("photos", "what the photos tile shows"),
         APP_LIST("app list", "open straight into search"),
         SEARCH("search", "search engine, ai apps, results order"),
         PERMISSIONS("permissions", "what this launcher may use, and what each is for"),
@@ -2613,8 +2634,6 @@ class WP81SettingsView(
         /** How long the setting jumped to stays lit. */
         private const val FLASH_MS = 1200L
 
-        /** Narrowest width, in dp, at which settings show list and page side by side. */
-        private const val TWO_PANE_MIN_DP = 600
         private const val ACTIVE_SHIFT_DP = 14
         private const val ACTIVE_SCALE = 1.08f
         private const val PANE_MS = 280L

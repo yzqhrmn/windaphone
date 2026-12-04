@@ -17,7 +17,6 @@ object Layouts {
     // are written, and every layout below is built out of them. Declared after, they would
     // all still be null at the moment the first layout asked for them.
 
-
     /**
      * The bottom row, which is the same on every layout including the symbol pages.
      *
@@ -36,16 +35,6 @@ object Layouts {
      */
     private const val SIDE_KEY = 1.55f
     private const val ENTER_KEY = 1.45f
-
-    /**
-     * The shoulders on a row that has only five or seven keys between them.
-     *
-     * Macedonian's third row and both symbol pages' put fewer keys in the middle than the
-     * row has columns, so the two ends grow to take up the slack rather than the row being
-     * left short. Two and a half units each is what ten columns less five symbols, and
-     * twelve less seven letters, both come to.
-     */
-    private const val WIDE_KEY = 2.5f
 
     /** How tall the bottom row is against the letters. See [Row.heightScale]. */
     private const val BOTTOM_ROW_SCALE = 0.75f
@@ -132,31 +121,8 @@ object Layouts {
         heightScale = BOTTOM_ROW_SCALE
     )
 
-
     private val SHIFT = Key(span = SIDE_KEY, style = Style.FUNCTION, action = Action.SHIFT)
     private val BACKSPACE = Key(span = ENTER_KEY, style = Style.FUNCTION, action = Action.BACKSPACE)
-
-    /**
-     * A row of letters, each with the symbol it holds written in its corner.
-     *
-     * [hints] is one character per key, in the same order, and may run out early - the
-     * Macedonian rows are twelve keys against ten numbers, and the last two simply carry
-     * nothing. A key's hint is also the first thing its hold produces, so writing it here is
-     * both what marks the key and what arms it; see [Key.hint].
-     */
-    private fun letterRow(chars: String, hints: String, alternates: List<String>) = Row(
-        chars.mapIndexed { i, c ->
-            Key(
-                output = c.toString(),
-                hint = hints.getOrNull(i)?.toString(),
-                alternates = alternates.getOrElse(i) { "" }
-            )
-        }
-    )
-
-    /** Shift, the letters, backspace - the shape of every third row on a ten-column layout. */
-    private fun bottomLetterRow(chars: String, hints: String, alternates: List<String>) =
-        Row(listOf(SHIFT) + letterRow(chars, hints, alternates).keys + listOf(BACKSPACE))
 
     /**
      * Punctuation keys.

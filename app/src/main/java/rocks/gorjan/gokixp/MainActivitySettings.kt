@@ -113,6 +113,7 @@ internal fun MainActivity.openWP81Settings() {
     shell.openSettings()
     shell.settingsPage.setDefaultBrowser(isDefaultBrowser())
     shell.settingsPage.setKeyboardEnabled(isOwnKeyboardEnabled())
+    refreshWP81HiddenLockRows()
     refreshWP81BackupRows()
     refreshDefaultBrowser = { shell.settingsPage.setDefaultBrowser(isDefaultBrowser()) }
     refreshWP81IconPackRow()
@@ -137,6 +138,12 @@ internal fun MainActivity.openWP81Settings() {
 
 internal fun MainActivity.wireWP81Settings(shell: rocks.gorjan.gokixp.wp81.WP81Shell) {
     shell.settingsPage.onKeyboard = { openKeyboardSettings() }
+    shell.settingsPage.onHiddenPassword = { changeHiddenAppsPassword() }
+    shell.settingsPage.onHiddenPasswordRemove = { removeHiddenAppsPassword() }
+    shell.settingsPage.onHiddenBiometricChanged = { on ->
+        rocks.gorjan.gokixp.wp81.HiddenAppsLock.setBiometricOn(this, on)
+    }
+    shell.appList.onUnlockHidden = { onUnlocked -> unlockHiddenApps(onUnlocked) }
     shell.settingsPage.onPhoneSettings = { openPhoneSettings() }
     // Welcome, opened over settings rather than in place of it - it is a program, and
     // it comes up in a window like every other one. Closing it leaves the user where
@@ -584,5 +591,107 @@ internal fun MainActivity.confirmStartStyle(json: String) {
             putString(MainActivity.KEY_RESTORE_ANNOUNCE, "that start style")
         }
         recreate()
+    }
+}
+
+// ---------------------------------------------------------------- hidden apps lock
+
+internal fun MainActivity.refreshWP81HiddenLockRows() {
+    val lock = rocks.gorjan.gokixp.wp81.HiddenAppsLock
+    wp81Shell?.settingsPage?.setHiddenLock(
+        lock.hasPassword(this), lock.biometricOn(this), lock.biometricAvailable(this))
+}
+
+/**
+ * Puts the lock up in front of the hidden apps, and calls [onUnlocked] once past it.
+ *
+ * With no password yet, the first time is making one: the words were typed on purpose,
+ * and sending the user off to settings first would be a lock with no door in it.
+ */
+internal fun MainActivity.unlockHiddenApps(onUnlocked: () -> Unit) {
+    val lock = rocks.gorjan.gokixp.wp81.HiddenAppsLock
+    if (!lock.hasPassword(this)) {
+        newHiddenAppsPassword { onUnlocked() }
+        return
+    }
+    if (lock.biometricOn(this) && lock.biometricAvailable(this)) {
+        askBiometric(onUnlocked) { askHiddenAppsPassword("hidden apps", onUnlocked) }
+    } else {
+        askHiddenAppsPassword("hidden apps", onUnlocked)
+    }
+}
+
+/** The fingerprint or face prompt, with "use password" as the way round it. */
+private fun MainActivity.askBiometric(onUnlocked: () -> Unit, fallback: () -> Unit) {
+    val executor = mainExecutor
+    val prompt = android.hardware.biometrics.BiometricPrompt.Builder(this)
+        .setTitle("Hidden apps")
+        .setSubtitle("Unlock to see your hidden apps")
+        .setNegativeButton("use password", executor) { _, _ -> fallback() }
+        .build()
+    prompt.authenticate(android.os.CancellationSignal(), executor,
+        object : android.hardware.biometrics.BiometricPrompt.AuthenticationCallback() {
+            override fun onAuthenticationSucceeded(
+                result: android.hardware.biometrics.BiometricPrompt.AuthenticationResult?
+            ) {
+                wp81Shell?.let { rocks.gorjan.gokixp.wp81.Haptics.success(it.startScreen) }
+                onUnlocked()
+            }
+
+            override fun onAuthenticationFailed() {
+                wp81Shell?.let { rocks.gorjan.gokixp.wp81.Haptics.failure(it.startScreen) }
+            }
+
+            override fun onAuthenticationError(code: Int, message: CharSequence?) {
+                // Backed out of, or locked out after too many tries: the password still works.
+                if (code == android.hardware.biometrics.BiometricPrompt.BIOMETRIC_ERROR_LOCKOUT ||
+                    code == android.hardware.biometrics.BiometricPrompt.BIOMETRIC_ERROR_LOCKOUT_PERMANENT
+                ) fallback()
+            }
+        })
+}
+
+private fun MainActivity.askHiddenAppsPassword(title: String, onRight: () -> Unit) {
+    val shell = wp81Shell ?: return
+    shell.inputDialog.askPassword(title, confirm = false) { typed ->
+        if (rocks.gorjan.gokixp.wp81.HiddenAppsLock.check(this, typed)) {
+            rocks.gorjan.gokixp.wp81.Haptics.success(shell.startScreen)
+            onRight()
+        } else {
+            rocks.gorjan.gokixp.wp81.Haptics.failure(shell.startScreen)
+            showNotification("Hidden apps", "Wrong password")
+        }
+    }
+}
+
+/** Asks for a new password in two boxes; the prompt only lets go once both agree. */
+private fun MainActivity.newHiddenAppsPassword(onSet: () -> Unit) {
+    val shell = wp81Shell ?: return
+    shell.inputDialog.askPassword("new password", confirm = true, minLength = 4) { password ->
+        rocks.gorjan.gokixp.wp81.HiddenAppsLock.setPassword(this, password)
+        refreshWP81HiddenLockRows()
+        showNotification("Hidden apps", "Password set")
+        onSet()
+    }
+}
+
+internal fun MainActivity.changeHiddenAppsPassword() {
+    val lock = rocks.gorjan.gokixp.wp81.HiddenAppsLock
+    if (!lock.hasPassword(this)) {
+        newHiddenAppsPassword {}
+        return
+    }
+    askHiddenAppsPassword("current password") {
+        wp81Shell?.post { newHiddenAppsPassword {} }
+    }
+}
+
+internal fun MainActivity.removeHiddenAppsPassword() {
+    val lock = rocks.gorjan.gokixp.wp81.HiddenAppsLock
+    if (!lock.hasPassword(this)) return
+    askHiddenAppsPassword("current password") {
+        lock.clearPassword(this)
+        refreshWP81HiddenLockRows()
+        showNotification("Hidden apps", "Password removed. You'll make a new one next time.")
     }
 }

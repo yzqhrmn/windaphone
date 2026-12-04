@@ -76,10 +76,14 @@ class WP81ContextMenu(
         })
     }
 
+    /** Told whenever this opens, so the shell can bring its keys back up. */
+    var onOpen: (() -> Unit)? = null
+
     /**
      * Shows [items] near vertical position [anchorY] (in this view's coordinates).
      */
     fun show(title: String?, items: List<Item>, anchorY: Float) {
+        onOpen?.invoke()
         panel.removeAllViews()
         if (!title.isNullOrBlank()) {
             // Small caps: a label, not another command to be read as tappable.

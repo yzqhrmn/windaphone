@@ -82,6 +82,17 @@ class IconStore(
                 if (parts.size == 2) customIcons[parts[0]] = parts[1]
             }
         }
+        // Once: the plain camera glyph picked for the camera app before the shell had a
+        // camera of its own steps aside for it - the Windows 8.1 Camera tile's mark is the
+        // default now. A pick of anything else is left alone.
+        if (!prefs.getBoolean(KEY_CAMERA_DEFAULT_TAKEN, false)) {
+            val stale = customIcons.filter { (pkg, icon) ->
+                icon == "custom_icons_8/appbar.camera.svg" && pkg.contains("camera")
+            }.keys
+            stale.forEach { customIcons.remove(it) }
+            if (stale.isNotEmpty()) save()
+            prefs.edit { putBoolean(KEY_CAMERA_DEFAULT_TAKEN, true) }
+        }
         Log.d(TAG, "Loaded ${customIcons.size} custom icon mappings")
     }
 
@@ -233,6 +244,7 @@ class IconStore(
 
     companion object {
         private const val TAG = "IconStore"
+        private const val KEY_CAMERA_DEFAULT_TAKEN = "camera_glyph_default_v1"
 
         /**
          * Every icon the launcher has squared off, for the life of the process.

@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  Resources the shrinker cannot see being used, because they are looked up by name:
+  Solitaire's cards (MetroSolitaireApp.face) and the alarm tones and sounds chosen from
+  saved settings.
+-->
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/solitare_*,@raw/*" />

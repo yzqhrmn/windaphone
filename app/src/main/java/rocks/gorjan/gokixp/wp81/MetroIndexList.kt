@@ -63,6 +63,15 @@ abstract class MetroIndexList<T>(
     /** Which letter an item is filed under. Anything outside a-z belongs under '#'. */
     protected abstract fun letterOf(item: T): Char
 
+    /**
+     * A named group to file [item] under instead of its letter, or null for letters.
+     *
+     * A list sorted by something other than name has no use for A to Z: its sections are
+     * "today" or "games", set as words across the row rather than in a square. The jump
+     * list is a grid of letters and has nothing to offer there, so it stays shut.
+     */
+    protected open fun groupOf(item: T): String? = null
+
     /** Whether an item answers to what has been typed. */
     protected abstract fun matches(item: T, query: String): Boolean
 
@@ -184,7 +193,7 @@ abstract class MetroIndexList<T>(
 
     /** One entry in the flattened list: either a letter header or one of the items. */
     private sealed class Row {
-        data class Header(val letter: Char) : Row()
+        data class Header(val letter: Char, val title: String? = null) : Row()
         data class Item(val index: Int) : Row()
         object Footer : Row()
     }
@@ -365,7 +374,13 @@ abstract class MetroIndexList<T>(
             return
         }
 
-        val text = (rows[header] as Row.Header).letter.lowercase()
+        val held = rows[header] as Row.Header
+        // A named group is a heading across the row, not a square, and is not held.
+        if (held.title != null) {
+            stickyBand.visibility = GONE
+            return
+        }
+        val text = held.letter.lowercase()
         if (stickyLetter.text?.toString() != text) stickyLetter.text = text
 
         // Only a header that is actually on screen can be pushing this one: anything
@@ -470,11 +485,29 @@ abstract class MetroIndexList<T>(
     /** Extra rows (web search, AI apps) shown with the results while a query is typed. */
     private var searchExtras: View? = null
 
+    /** Called as search is closed, for a list that had something open only for it. */
+    protected open fun onSearchEnded() {}
+
     /** Called whenever the query or search state changes, so the extras can relabel. */
     protected open fun onSearchExtrasUpdate(query: String) {}
 
     /** Whether the extras sit above the results, or as the last row under them. */
     private var extrasAtTop = false
+
+    /**
+     * What else on the phone answers the query, always right under the list's own matches.
+     *
+     * Apart from [searchExtras] because those can be asked to sit above the results, and
+     * these never are: the list's own matches come first, then the rest of the phone.
+     */
+    private var searchTrailer: View? = null
+
+    /** Puts [view] as the last row of the results, above any extras that sit there. */
+    protected fun setSearchTrailer(view: View?) {
+        searchTrailer?.let { (it.parent as? ViewGroup)?.removeView(it) }
+        searchTrailer = view
+        rebuildRows()
+    }
 
     /** Puts [view] above ([atTop]) or below the results while searching. */
     protected fun setSearchExtras(view: View?, atTop: Boolean) {
@@ -573,6 +606,7 @@ abstract class MetroIndexList<T>(
         if (!searching && query.isEmpty()) return
         searching = false
         onSearchChanged?.invoke(false)
+        onSearchEnded()
         searchExtras?.visibility = GONE
         val imm = context.getSystemService(Context.INPUT_METHOD_SERVICE)
             as? android.view.inputmethod.InputMethodManager
@@ -757,12 +791,22 @@ abstract class MetroIndexList<T>(
         // - a section of one, or of none - so the moment search is entered they go, before
         // a single letter has been typed.
         if (needle.isEmpty() && !searching) {
+            val grouped = items.firstOrNull()?.let { groupOf(it) } != null
             var current: Char? = null
+            var currentGroup: String? = null
             for ((index, item) in items.withIndex()) {
-                val letter = letterOf(item)
-                if (letter != current) {
-                    rows.add(Row.Header(letter))
-                    current = letter
+                if (grouped) {
+                    val group = groupOf(item) ?: ""
+                    if (group != currentGroup) {
+                        rows.add(Row.Header(' ', group))
+                        currentGroup = group
+                    }
+                } else {
+                    val letter = letterOf(item)
+                    if (letter != current) {
+                        rows.add(Row.Header(letter))
+                        current = letter
+                    }
                 }
                 rows.add(Row.Item(index))
             }
@@ -772,12 +816,13 @@ abstract class MetroIndexList<T>(
             }
             // The web/AI rows as the last row of the results, so they sit right under
             // the apps instead of at the foot of the screen behind the keyboard.
-            if (searchExtras != null && !extrasAtTop && needle.isNotEmpty()) {
+            if ((searchTrailer != null || (searchExtras != null && !extrasAtTop)) &&
+                needle.isNotEmpty()) {
                 rows.add(Row.Footer)
             }
         }
         jumpList.setAvailableLetters(
-            rows.filterIsInstance<Row.Header>().map { it.letter }.toSet())
+            rows.filterIsInstance<Row.Header>().filter { it.title == null }.map { it.letter }.toSet())
         adapter.notifyDataSetChanged()
         if (needle.isNotEmpty()) list.scrollToPosition(0)
     }
@@ -902,7 +947,8 @@ abstract class MetroIndexList<T>(
         ): RecyclerView.ViewHolder =
             when (viewType) {
                 TYPE_HEADER -> HeaderHolder(context)
-                TYPE_FOOTER -> FooterHolder(FrameLayout(context).apply {
+                TYPE_FOOTER -> FooterHolder(LinearLayout(context).apply {
+                    orientation = LinearLayout.VERTICAL
                     layoutParams = RecyclerView.LayoutParams(
                         ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT)
                 })
@@ -911,22 +957,28 @@ abstract class MetroIndexList<T>(
 
         override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
             when (val row = rows[position]) {
-                is Row.Header -> (holder as MetroIndexList<T>.HeaderHolder).bind(row.letter)
+                is Row.Header -> (holder as MetroIndexList<T>.HeaderHolder).bind(row.letter, row.title)
                 is Row.Item -> items.getOrNull(row.index)?.let {
                     (holder as MetroIndexList<T>.Wrapper).holder.bind(it)
                 }
                 Row.Footer -> {
-                    val host = holder.itemView as FrameLayout
-                    val panel = searchExtras ?: return
-                    if (panel.parent !== host) {
-                        (panel.parent as? ViewGroup)?.removeView(panel)
+                    val host = holder.itemView as LinearLayout
+                    val wanted = listOfNotNull(
+                        searchTrailer, searchExtras?.takeIf { !extrasAtTop })
+                    val same = host.childCount == wanted.size &&
+                        wanted.indices.all { host.getChildAt(it) === wanted[it] }
+                    if (!same) {
                         host.removeAllViews()
-                        host.addView(panel, FrameLayout.LayoutParams(
-                            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT))
+                        for (panel in wanted) {
+                            (panel.parent as? ViewGroup)?.removeView(panel)
+                            host.addView(panel, LinearLayout.LayoutParams(
+                                ViewGroup.LayoutParams.MATCH_PARENT,
+                                ViewGroup.LayoutParams.WRAP_CONTENT))
+                        }
                     }
                     // The list's own left padding is the rail's; the panel pads itself.
                     host.translationX = -list.paddingLeft.toFloat()
-                    panel.visibility = VISIBLE
+                    for (panel in wanted) panel.visibility = VISIBLE
                 }
             }
         }
@@ -942,6 +994,10 @@ abstract class MetroIndexList<T>(
         RecyclerView.ViewHolder(FrameLayout(context)) {
 
         private val square = TextView(context)
+        private val title = TextView(context)
+
+        /** Whichever of the two this row is showing, for the roll in and out. */
+        private var face: View = square
 
         private var roll: ValueAnimator? = null
 
@@ -961,11 +1017,31 @@ abstract class MetroIndexList<T>(
             root.addView(square, FrameLayout.LayoutParams(dp(squareDp), dp(squareDp)))
             TiltEffect.apply(square)
             square.setOnClickListener { showJumpList() }
+
+            title.gravity = Gravity.BOTTOM or Gravity.START
+            title.textSize = 22f
+            title.typeface = ResourcesCompat.getFont(context, R.font.segoeui_semilight)
+            title.maxLines = 1
+            title.visibility = GONE
+            root.addView(title, FrameLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, dp(squareDp)))
         }
 
-        fun bind(letter: Char) {
+        fun bind(letter: Char, heading: String?) {
+            if (heading != null) {
+                square.visibility = GONE
+                title.visibility = VISIBLE
+                title.text = heading
+                title.setTextColor(palette.accent)
+                face = title
+            } else {
+                title.visibility = GONE
+                square.visibility = VISIBLE
+                face = square
+            }
             square.text = letter.lowercase()
             paintLetterSquare(square)
+            val square = face
 
             roll?.cancel()
             square.animate().cancel()
@@ -990,6 +1066,7 @@ abstract class MetroIndexList<T>(
 
         /** Up into its own top edge, taking the row's height with it. */
         fun collapse() {
+            val square = face
             square.animate().cancel()
             square.pivotY = 0f
             square.animate().scaleY(0f).alpha(0f)

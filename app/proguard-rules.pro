@@ -1,21 +1,24 @@
-# Add project specific ProGuard rules here.
-# You can control the set of applied configuration files using the
-# proguardFiles setting in build.gradle.
+# Release builds run R8 to drop the parts of the libraries this app never calls.
 #
-# For more details, see
-#   http://developer.android.com/guide/developing/tools/proguard.html
+# The app's own code is kept whole and unrenamed. Settings, tiles and backups are saved with
+# Gson by field name, several screens are reached by reflection (the input method, the car
+# service, widgets named in the manifest), and resources are looked up by name - so
+# renaming or pruning inside rocks.gorjan.gokixp would break saved data rather than just
+# making the APK smaller. Only the libraries are shrunk.
+-dontobfuscate
+-keep class rocks.gorjan.gokixp.** { *; }
 
-# If your project uses WebView with JS, uncomment the following
-# and specify the fully qualified class name to the JavaScript interface
-# class:
-#-keepclassmembers class fqcn.of.javascript.interface.for.webview {
-#   public *;
-#}
+# Gson reads generic types (TypeToken) and field annotations at run time.
+-keepattributes Signature,*Annotation*,InnerClasses,EnclosingMethod
+-keep class com.google.gson.reflect.TypeToken { *; }
+-keep class * extends com.google.gson.reflect.TypeToken
 
-# Uncomment this to preserve the line number information for
-# debugging stack traces.
-#-keepattributes SourceFile,LineNumberTable
+# Vosk reaches its native library through JNA, which finds classes and methods by name.
+-keep class com.sun.jna.** { *; }
+-keep class * implements com.sun.jna.** { *; }
+-keep class org.vosk.** { *; }
+-dontwarn java.awt.**
+-dontwarn com.sun.jna.**
 
-# If you keep the line number information, uncomment this to
-# hide the original source file name.
-#-renamesourcefileattribute SourceFile
+# Readable stack traces from release builds.
+-keepattributes SourceFile,LineNumberTable

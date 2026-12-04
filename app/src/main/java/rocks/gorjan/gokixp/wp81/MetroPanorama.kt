@@ -51,6 +51,9 @@ class MetroPanorama(
     /** Fired when the panorama settles on a section. */
     var onPageSettled: ((Int) -> Unit)? = null
 
+    /** While true a sideways drag stays with the page under it instead of moving to the next section. */
+    var swipeLocked = false
+
     /**
      * The app's name, and the corner beside it.
      *
@@ -313,8 +316,13 @@ class MetroPanorama(
             offset = ((offset % count) + count) % count
             applyOffset(offset)
         }
+        // A section arrived at is felt, like a detent; settling back where it was is not.
+        if (currentPage() != lastSettled) Haptics.page(this)
+        lastSettled = currentPage()
         onPageSettled?.invoke(currentPage())
     }
+
+    private var lastSettled = 0
 
     /**
      * Places the pages and the header for a position that may be between two sections.
@@ -606,6 +614,7 @@ class MetroPanorama(
                     parent?.requestDisallowInterceptTouchEvent(true)
                 }
                 MotionEvent.ACTION_MOVE -> {
+                    if (swipeLocked) return false
                     val dx = ev.x - downX
                     val dy = ev.y - downY
                     if (!dragging &&
@@ -625,6 +634,7 @@ class MetroPanorama(
         @SuppressLint("ClickableViewAccessibility")
         override fun onTouchEvent(event: MotionEvent): Boolean {
             val width = width.takeIf { it > 0 } ?: return false
+            if (swipeLocked && !dragging) return false
             velocity?.addMovement(event)
             when (event.actionMasked) {
                 MotionEvent.ACTION_DOWN -> {

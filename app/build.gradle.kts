@@ -57,7 +57,11 @@ android {
 
     buildTypes {
         release {
-            isMinifyEnabled = false
+            // Library code the app never calls is dropped; see proguard-rules.pro for why
+            // the app's own code is kept whole, and res/raw/keep.xml for the resources
+            // that are found by name.
+            isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(
                 getDefaultProguardFile("proguard-android-optimize.txt"),
                 "proguard-rules.pro"
@@ -100,9 +104,6 @@ dependencies {
     implementation(libs.androidx.core.ktx)
     implementation(libs.androidx.appcompat)
     implementation(libs.material)
-    implementation(libs.androidx.constraintlayout)
-    implementation(libs.androidx.navigation.fragment.ktx)
-    implementation(libs.androidx.navigation.ui.ktx)
     implementation("androidx.recyclerview:recyclerview:1.3.2")
     implementation("com.google.code.gson:gson:2.10.1")
     // Glide is gone with Clippy - the desktop agent was its only user. ExifInterface came

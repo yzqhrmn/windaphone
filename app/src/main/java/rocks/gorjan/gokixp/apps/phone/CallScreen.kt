@@ -697,7 +697,7 @@ class CallScreen(
             // Sounded here as well as sent: what CallCentre.dtmf does goes to the network,
             // and without this the caller hears whatever the far end makes of it, which on
             // a menu that is thinking about it is nothing at all.
-            DialTones.press(digit)
+            DialTones.press(context, digit)
             onTap()
         }
         TiltEffect.apply(this)

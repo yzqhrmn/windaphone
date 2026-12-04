@@ -330,7 +330,7 @@ class MetroMinesweeperApp(
         showMines()
         status.setTextColor(palette.accent)
         status.text = "cleared in $seconds seconds"
-        Haptics.tap(board)
+        Haptics.success(board)
     }
 
     private fun lose() {
@@ -339,7 +339,7 @@ class MetroMinesweeperApp(
         for (row in grid) for (cell in row) if (cell.mined) cell.revealed = true
         status.setTextColor(MINE_RED)
         status.text = "mine"
-        Haptics.tap(board)
+        Haptics.failure(board)
         board.invalidate()
     }
 

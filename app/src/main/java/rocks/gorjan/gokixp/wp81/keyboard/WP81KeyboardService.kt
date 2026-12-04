@@ -339,12 +339,15 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
      */
     private fun isUnfolded(): Boolean {
         val density = resources.displayMetrics.density
-        val width = keyboard?.width?.takeIf { it > 0 } ?: try {
-            val b = getSystemService(android.view.WindowManager::class.java).currentWindowMetrics.bounds
-            minOf(b.width(), b.height())
-        } catch (e: Exception) {
-            resources.displayMetrics.widthPixels
-        }
+        // Window metrics are Android 11's; on 10 the display's own width is the answer, and
+        // calling the newer method there is a NoSuchMethodError that no catch below stops.
+        val width = keyboard?.width?.takeIf { it > 0 }
+            ?: if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) try {
+                val b = getSystemService(android.view.WindowManager::class.java).currentWindowMetrics.bounds
+                minOf(b.width(), b.height())
+            } catch (e: Exception) {
+                resources.displayMetrics.widthPixels
+            } else resources.displayMetrics.widthPixels
         return width / density >= UNFOLDED_MIN_DP
     }
 

@@ -1,5 +1,10 @@
-# Windows Phone Launcher for Android
-Donate to keep this project alive and going: [!["Buy Me A Coffee"](https://www.buymeacoffee.com/assets/img/custom_images/orange_img.png)](https://www.buymeacoffee.com/jovanovski)
+# Windaphone - a Windows Phone 8.1 Launcher for Android
+
+> **This is a fork.** The launcher was created by Gorjan Jovanovski; this fork adds a
+> lot on top of it. See [What changed compared to the original](#what-changed-compared-to-the-original)
+> for everything new, and [the project page](landing_page/index.html) for a tour.
+
+Donate to the original author to keep the project alive: [!["Buy Me A Coffee"](https://www.buymeacoffee.com/assets/img/custom_images/orange_img.png)](https://www.buymeacoffee.com/jovanovski)
 
 
 ![Windows Launcher Preview](https://i.imgur.com/v9LR4vI.jpeg)
@@ -23,11 +28,18 @@ It is the sibling of [Windows Launcher](https://github.com/jovanovski/windowslau
 - Unpinning, hiding, taking a tile out of a folder or moving one puts up a band you can tap to undo it.
 - Folder tiles can show a denser 3x3 grid of smaller squares instead of the default one.
 - Tiles turnstile off the screen when an app opens and swing back when you return, hinged on the left edge, the tapped tile going last.
+- Tap the resize chevron to cycle sizes; the tile grows or shrinks smoothly and its neighbours slide out of the way.
+- Folders can be made "static": their squares stop turning and keep exactly the order you set. Closed and open folders show the same order, and each square shows the app's real tile colour.
+- Mini tiles, tappable folder squares, and a Start menu on a long press of the Start key.
 
 ### Getting around
 - Back, Start and search along the bottom, as the capacitive keys were. Holding Start opens the shell's own commands: settings, hidden tiles, refresh app list, about.
 - Swipe left from Start for the alphabetical app list, with the letter jump grid behind the section headers. Search from the list, and a query that matches nothing installed is handed on to the web.
 - Swipe down at the top of Start pulls the notification shade down; push up at the bottom to land in app search.
+- The app list sorts by name, by date (newest installed first) or by category, and any app can be added to a folder from it. The launcher's own apps are listed as "Metro Files", "Metro Photos" and so on, so they are easy to find.
+- App search also finds contacts, messages, settings pages and files.
+- Hidden apps can be locked behind a password, fingerprint or face.
+- Every action has its own feel through the vibration motor: a light click as lists scroll (like a spinning wheel), a firm pulse when a page lands, a rising buzz for success, a double buzz for an error, a heavy thud for a deletion, and distinct pick-up and drop feels for dragging tiles. Off when touch feedback is off on the phone.
 
 ### Look
 - Twenty accent colours, or any colour from the spectrum picker, and the dark/light background, all live settings.
@@ -45,7 +57,8 @@ It is the sibling of [Windows Launcher](https://github.com/jovanovski/windowslau
 - **Weather** - current conditions, the day, the week and other places, on one panorama. Fed by [Open-Meteo](https://open-meteo.com/); the Start tile, the app and the forecast panel all read the same fetch.
 - **News** - the tile's stories opened out, a section per outlet. BBC, The Guardian, NPR, Al Jazeera, Deutsche Welle, Sky News, The Verge and Ars Technica, each one switchable in settings.
 - **Alarms** - alarms, stopwatch and countdown on one panorama. Alarms survive a reboot and ring over the lock screen.
-- **Files** - the plain file list WP8.1 finally got in 2014, with a select mode and a clipboard that survives closing the app.
+- **Photos** - every picture newest first, favourites and albums, read straight from MediaStore. Grid, list or large layouts, pinch to change the columns, sort by date or name, and a select mode where you swipe across pictures to pick many at once.
+- **Files** - the plain file list WP8.1 finally got in 2014, with recents, a select mode, new folders and a clipboard that survives closing the app.
 - **Notepad** - notes and an archive as two sections of one panorama, with pictures from the camera or the gallery. The same notes the desktop launcher keeps, in the same place.
 - **Calculator**, **Minesweeper** and **Solitaire** - the phone versions: no window, no chrome, the field or the keypad *is* the page.
 - **Welcome** - what changed, fetched from the GitHub releases, and the nearest thing here to an about box.
@@ -70,6 +83,51 @@ A full Windows Phone keyboard, and an input method for the whole phone rather th
 - Save, load and share your settings. "Everything" is a full backup; a "Start style" carries only the look - tiles, sizes, colours, accent, background and hand-picked icons - to swap between. The keyboard's settings and learned words save and load the same way from its own settings.
 - Checks GitHub releases for a newer APK and offers to download it.
 - New and removed apps are picked up as they are installed.
+- The shell's own clicks, chimes and keypad tones stay quiet when the ringer is on silent or vibrate.
+- Overlays (context menus, the colour picker, input dialogs, edit strips) always sit above the navigation bar, even when it auto-hides.
+
+## What changed compared to the original
+
+The original launcher by Gorjan Jovanovski is the base (commit `f5a14c9`). Everything below was added in this fork.
+
+**Start screen and folders**
+- Tap-to-cycle tile sizes with a smooth resize animation; mini tiles; tappable folder squares; a Start menu on holding Start.
+- Folder tiles: denser 3x3 preview option, "live" on/off so a folder keeps the exact order you set, real tile colours in both the closed and the open folder, and the closed preview now follows the same row order as the open folder.
+- Undo band for unpin, hide, remove-from-folder and tile moves.
+- Painted tiles keep their colour over the wallpaper; a full-spectrum colour picker for tiles and the accent.
+- The News tile swipes to the next story with a full flip; smoother turnstile.
+
+**App list and search**
+- Sort by name, date or category; "Add to folder" from an app's menu.
+- The launcher's built-in apps carry a "Metro" prefix in the app list.
+- App search reaches contacts, messages, settings and files.
+- Password / biometric lock for hidden apps.
+
+**Apps**
+- New **Photos** app with layouts, pinch-to-zoom grid, favourites, albums and swipe selecting.
+- **Phone** merges favourites, dialer, history and contacts in one panorama: T9 name search, speed dial, missed-call badge, history filters and per-call times.
+- **Files** opens faster: the photos page and its picture work are skipped.
+- **Messaging** text stays readable on any accent.
+- Command strips slide with their pages in Phone, Alarms, Weather, Battery and Files.
+
+**Keyboard**
+- Azerbaijani layout and dictionaries, Russian dictionary, Turkic casing rules.
+- On-device Whisper dictation (whisper.cpp) alongside Vosk.
+- Language flick on the space bar, folded/unfolded sizes with drag resize, clipboard history with pins, smiley key.
+- Raised strip (globe, mic, hide), joystick side, letter weight, 30-step undo, a reorderable tools row, a dictionary page, learning from reverted corrections, per-app language memory, and settings backup.
+- A fix for "n/b/m" typed right after a space being taken as a second space.
+
+**Shell and settings**
+- Settings as WP8.1 pivots with search, a stylised icons page, a permissions page with a first-run prompt, save/load/share of all settings or just a Start style, and an animation speed slider.
+- Action Center with toggles, sliders, media controls and drag reorder; a second pull shows every toggle.
+- Screen recorder, navigation bar over other apps, task switcher, voice ask, rotation per screen, wallpaper modes and EXIF-aware backgrounds.
+- A full haptics vocabulary (see "Getting around").
+- Overlays always clear the navigation bar.
+
+**Speed, size and fixes**
+- Parsed SVG icons are cached; the live-tile tick pauses in the background; no package-manager polling on the main thread.
+- Release builds are shrunk with R8 (minify + resource shrinking), and unused libraries (ConstraintLayout, Navigation) and about 370 lines of dead code were removed. The release APK went from about 70 MB to about 44 MB.
+- Fixed a keyboard crash on Android 10 (window metrics API), a startup crash in settings search, and charge sounds playing on silent.
 
 ## Special Permissions
 Most of what the launcher does needs nothing special. A few things do, and Android restricts them by default - especially for side-loaded apps:
@@ -96,7 +154,7 @@ Then go to Settings → Notification access and you should be able to toggle the
 4. Now go to Notification access and enable the service.
 
 ## Building
-Open the project in Android Studio and run it, or `./gradlew assembleDebug` from the command line. minSdk 29 (Android 10), targetSdk 36, Java 11. Nothing else is needed - there are no keys or services to configure, apart from the GIPHY one above if you want GIFs on the keyboard.
+Open the project in Android Studio and run it, or `./gradlew assembleDebug` from the command line. `./gradlew assembleRelease` builds the smaller, R8-shrunk APK (sign it with your own key). minSdk 29 (Android 10), targetSdk 36, Java 11. Nothing else is needed - there are no keys or services to configure, apart from the GIPHY one above if you want GIFs on the keyboard.
 
 ## Notes
 1) Claude Code was used to create most of this as a fun side-project of mine. Do **NOT** expect super clean code or great organization, it was never the goal. Feel free to refactor things that need refactoring, and submit a PR if something is bothering you.

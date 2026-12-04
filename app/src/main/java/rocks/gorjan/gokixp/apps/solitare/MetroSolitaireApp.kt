@@ -474,7 +474,7 @@ class MetroSolitaireApp(
         running = false
         main.removeCallbacks(tick)
         status.text = "out in $moves moves"
-        Haptics.tap(board)
+        Haptics.success(board)
     }
 
     private fun showCounters() {

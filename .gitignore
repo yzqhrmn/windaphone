@@ -122,3 +122,4 @@ firebase-adminsdk-*.json
 # Python bytecode from the tools/ asset generators
 __pycache__/
 *.pyc
+gallery_metro.mp4

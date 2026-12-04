@@ -34,7 +34,14 @@ object DialTones {
     private val release = Runnable { close() }
 
     /** Sounds the key for [digit]. */
-    fun press(digit: Char) {
+    fun press(context: android.content.Context, digit: Char) {
+        // Silent or vibrate: no keypad tones. In a call the tone is how the line hears the
+        // key, so it still sounds there.
+        val audio = context.getSystemService(AudioManager::class.java)
+        if (rocks.gorjan.gokixp.wp81.PhoneSilence.isSilenced(context) &&
+            audio?.mode != AudioManager.MODE_IN_CALL &&
+            audio?.mode != AudioManager.MODE_IN_COMMUNICATION
+        ) return
         val tone = toneFor(digit) ?: return
         val player = open() ?: return
         try {

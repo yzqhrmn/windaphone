@@ -199,8 +199,12 @@ class WP81ColorPicker(
         dismiss()
     }
 
+    /** Told whenever this opens, so the shell can bring its keys back up. */
+    var onOpen: (() -> Unit)? = null
+
     /** Opens on [current], so the colour the tile is already wearing is the marked one. */
     fun show(forLabel: String, current: Int?) {
+        onOpen?.invoke()
         oneShot = null
         defaultButton.visibility = VISIBLE
         open(forLabel.lowercase().ifEmpty { "tile color" }, current)
@@ -211,6 +215,7 @@ class WP81ColorPicker(
      * instead of [onPicked], and without "default" - the accent is the default.
      */
     fun showForAccent(current: Int, onPick: (Int) -> Unit) {
+        onOpen?.invoke()
         oneShot = { c -> if (c != null) onPick(c) }
         defaultButton.visibility = GONE
         open("accent color", current)

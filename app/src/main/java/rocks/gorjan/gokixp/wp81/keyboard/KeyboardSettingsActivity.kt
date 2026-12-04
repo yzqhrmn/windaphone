@@ -52,7 +52,6 @@ class KeyboardSettingsActivity : Activity() {
 
     private lateinit var holdValue: TextView
     private lateinit var vibrationValue: TextView
-    private lateinit var keyHeightValue: TextView
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -693,80 +692,6 @@ class KeyboardSettingsActivity : Activity() {
     }
 
     /**
-     * How tall the keys are.
-     *
-     * The only setting on this page whose effect is invisible from the page, which is why it
-     * is the only one with something to type into underneath it - see [testBox]. The two are
-     * next to each other on purpose: the slider is useless without somewhere to watch it
-     * work, and a test box three sections away is a test box nobody finds.
-     *
-     * Written on every step of the drag rather than when the finger lifts. That is a
-     * preference write and a whole keyboard re-measured several times a second, which would
-     * be indefensible for a setting nobody was watching - and is exactly right for this one,
-     * because the keyboard is on screen underneath and the point is to see the keys move
-     * under the finger. Stepping in fives keeps it to a couple of dozen writes for a full
-     * sweep of the slider, and the guard below drops the rest.
-     */
-    private fun keyHeightRow(): View {
-        val start = themeManager.getWP81KeyboardKeyHeight()
-        keyHeightValue = detail(keyHeightText(start))
-        var applied = start
-
-        val slider = MetroSlider(this).apply {
-            applyPalette(palette)
-            value = keyHeightFractionOf(start)
-            onValueChanged = { fraction ->
-                val percent = keyHeightOf(fraction)
-                if (percent != applied) {
-                    applied = percent
-                    keyHeightValue.text = keyHeightText(percent)
-                    themeManager.setWP81KeyboardKeyHeight(percent)
-                }
-            }
-        }
-
-        val text = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(label("key height"), wide())
-            addView(keyHeightValue, wide())
-        }
-        val reset = TextView(this).apply {
-            this.text = "reset"
-            textSize = DETAIL_SP
-            typeface = ResourcesCompat.getFont(
-                this@KeyboardSettingsActivity, R.font.segoeui_regular
-            )
-            setTextColor(palette.accent)
-            isClickable = true
-            setOnClickListener {
-                applied = WP81Settings.WP81_KB_KEY_HEIGHT_DEFAULT
-                slider.value = keyHeightFractionOf(applied)
-                keyHeightValue.text = keyHeightText(applied)
-                themeManager.setWP81KeyboardKeyHeight(applied)
-            }
-        }
-        val top = LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            addView(text, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(
-                reset,
-                LinearLayout.LayoutParams(
-                    LinearLayout.LayoutParams.WRAP_CONTENT,
-                    LinearLayout.LayoutParams.WRAP_CONTENT
-                ).apply { marginStart = pad() }
-            )
-        }
-
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            setPadding(pad(), pad() / 2, pad(), 0)
-            addView(top, wide())
-            addView(slider, wide())
-        }
-    }
-
-    /**
      * Somewhere to type, so the settings above can be seen doing something.
      *
      * A settings page for a keyboard has an odd problem: every other page on the phone can
@@ -875,36 +800,6 @@ class KeyboardSettingsActivity : Activity() {
         return column
     }
 
-    /** The row that opens and closes the languages list, naming what is switched on. */
-    private fun languagesSummary(body: View): View {
-        val names = detail(KeyboardLanguages.enabled(themeManager).joinToString(", ") { it.name })
-        val chevron = android.widget.ImageView(this).apply {
-            setImageDrawable(rocks.gorjan.gokixp.wp81.SvgIcon.fromAsset(
-                this@KeyboardSettingsActivity, "custom_icons_8/appbar.chevron.down.svg"))
-            setColorFilter(palette.foreground)
-        }
-        val text = LinearLayout(this).apply {
-            orientation = LinearLayout.VERTICAL
-            addView(label("choose languages"), wide())
-            addView(names, wide())
-        }
-        return LinearLayout(this).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(pad(), pad() / 2, pad(), pad() / 2)
-            isClickable = true
-            addView(text, LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f))
-            addView(chevron, LinearLayout.LayoutParams(pad() * 2, pad() * 2))
-            setOnClickListener {
-                val open = body.visibility != View.VISIBLE
-                body.visibility = if (open) View.VISIBLE else View.GONE
-                chevron.animate().rotation(if (open) 180f else 0f).setDuration(180).start()
-                if (!open) names.text =
-                    KeyboardLanguages.enabled(themeManager).joinToString(", ") { it.name }
-            }
-        }
-    }
-
     /**
      * One screen's keyboard: full width, compact (narrower, moved with the arrows beside it)
      * or split in two, and how tall its keys are.
@@ -988,25 +883,6 @@ class KeyboardSettingsActivity : Activity() {
             addView(value, wide())
             addView(slider, wide())
         }
-    }
-
-    /** What the current setting says under the heading. */
-    private fun keyHeightText(percent: Int): String =
-        if (percent == WP81Settings.WP81_KB_KEY_HEIGHT_DEFAULT) "the phone's own"
-        else "$percent%"
-
-    private fun keyHeightFractionOf(percent: Int): Float {
-        val span = WP81Settings.WP81_KB_KEY_HEIGHT_MAX - WP81Settings.WP81_KB_KEY_HEIGHT_MIN
-        return (percent - WP81Settings.WP81_KB_KEY_HEIGHT_MIN).toFloat() / span
-    }
-
-    private fun keyHeightOf(fraction: Float): Int {
-        val span = WP81Settings.WP81_KB_KEY_HEIGHT_MAX - WP81Settings.WP81_KB_KEY_HEIGHT_MIN
-        val raw = WP81Settings.WP81_KB_KEY_HEIGHT_MIN + (fraction * span).toInt()
-        // In fives, so dragging gives 115 rather than 113 - and so a full sweep of the
-        // slider is a couple of dozen writes rather than one per pixel of travel.
-        return (raw / STEP_PERCENT * STEP_PERCENT)
-            .coerceIn(WP81Settings.WP81_KB_KEY_HEIGHT_MIN, WP81Settings.WP81_KB_KEY_HEIGHT_MAX)
     }
 
     /** Whether the letters have a row of digits across the top. */
@@ -1402,8 +1278,6 @@ class KeyboardSettingsActivity : Activity() {
     )
 
     private fun pad() = (PAD_DP * resources.displayMetrics.density).toInt()
-
-
 
     /** The slider runs the range the setting allows, so its ends are the real limits. */
     private fun fractionOf(millis: Int): Float =

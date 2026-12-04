@@ -185,7 +185,6 @@ class WindowsDialog @JvmOverloads constructor(
         run {
             windowBorder = findViewById(R.id.window_border)
 
-
 //            // Setup Windows Aero blur effect for Vista theme
 //            if (currentTheme is AppTheme.WindowsVista) {
 //                // Delay blur setup until views are laid out to avoid crashes
@@ -355,26 +354,6 @@ class WindowsDialog @JvmOverloads constructor(
 
         // No taskbar to register with. A window used to put a button on the desktop's
         // taskbar; the phone shows what is open in its own task switcher instead.
-    }
-
-    private fun updateTouchableRegion() {
-        // Get window frame position on screen
-        val location = IntArray(2)
-        windowFrame.getLocationOnScreen(location)
-
-        // Create region covering only the window frame
-        val region = android.graphics.Region()
-        region.set(
-            location[0],
-            location[1],
-            location[0] + windowFrame.width,
-            location[1] + windowFrame.height
-        )
-
-        // Set as touchable region (requires API 29+)
-        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.Q) {
-            overlayRoot.rootView.requestLayout()
-        }
     }
 
     private fun centerWindowFrame() {
@@ -811,7 +790,6 @@ class WindowsDialog @JvmOverloads constructor(
         post { if (!isMaximized) maximizeWindow() }
     }
 
-
     fun setMinimizable(enabled: Boolean) {
         canMinimize = enabled
         // Show or hide maximize button based on enabled state
@@ -834,7 +812,6 @@ class WindowsDialog @JvmOverloads constructor(
     }
 
     fun getContentArea(): LinearLayout = contentArea
-
 
     /**
      * Public method to close the window - used by both bordered and borderless windows
@@ -983,7 +960,6 @@ class WindowsDialog @JvmOverloads constructor(
             it.setPadding(0, 0, 0, 0)
         }
 
-
         // Remove padding and background from content area (this has #f0f0f0 background)
         if (::contentArea.isInitialized) {
             contentArea.setPadding(0, 0, 0, 0)
@@ -1064,7 +1040,6 @@ class WindowsDialog @JvmOverloads constructor(
         }
     }
 
-
     override fun onInterceptTouchEvent(ev: MotionEvent?): Boolean {
         ev?.let { event ->
             if (event.actionMasked == MotionEvent.ACTION_DOWN) {
@@ -1128,23 +1103,6 @@ class WindowsDialog @JvmOverloads constructor(
 
     // ——— Taskbar ———
 
-
-
-    private fun resolveActivity(ctx: Context): Activity? {
-        var c = ctx
-        while (c is ContextWrapper) {
-            if (c is Activity) return c
-            c = c.baseContext
-        }
-        return null
-    }
-
-
-
-
-
-
-
     fun setContextMenuView(contextMenu: ContextMenuView) {
         this.contextMenuView = contextMenu
     }
@@ -1166,7 +1124,6 @@ class WindowsDialog @JvmOverloads constructor(
             menu.showMenu(menuItems, screenX, screenY)
         }
     }
-
 
     // ——— Minimize/Restore ———
 
@@ -1370,7 +1327,6 @@ class WindowsDialog @JvmOverloads constructor(
         if(identifier.startsWith("folder:")) {
             identifier = "folder:"
         }
-
 
         try {
             val prefs = context.getSharedPreferences(MainActivity.PREFS_NAME, Context.MODE_PRIVATE)

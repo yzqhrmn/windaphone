@@ -109,6 +109,10 @@ class MonochromeIconProvider(private val context: Context) {
                 ink = inkFor("pack:$packageName", it),
             )
         }
+        builtInGlyph(packageName)?.let {
+            return Glyph.Monochrome(
+                it, ratioFor("builtin:$packageName", it), inkFor("builtin:$packageName", it))
+        }
         monochromeLayer(packageName)?.let {
             return Glyph.Monochrome(
                 it, ratioFor("mono:$packageName", it), inkFor("mono:$packageName", it))
@@ -126,6 +130,34 @@ class MonochromeIconProvider(private val context: Context) {
                 it, ratioFor("full:$packageName", it), ink = inkFor("full:$packageName", it))
         }
     }
+
+    /**
+     * The shell's own mark for an app that has one by default - the camera, drawn as the
+     * Windows 8.1 Start screen drew it, whichever camera app the phone came with.
+     *
+     * After the icon pack, which the user chose, and before every inference about the
+     * app's own artwork.
+     */
+    private fun builtInGlyph(packageName: String): Drawable? {
+        if (packageName !in cameraPackages()) return null
+        return androidx.appcompat.content.res.AppCompatResources
+            .getDrawable(context, rocks.gorjan.gokixp.R.drawable.wp81_glyph_camera)?.mutate()
+    }
+
+    @Volatile
+    private var cameras: Set<String>? = null
+
+    /** The apps that answer "open the camera", read once. */
+    private fun cameraPackages(): Set<String> = cameras ?: try {
+        val pm = context.packageManager
+        listOf(
+            android.content.Intent(android.provider.MediaStore.INTENT_ACTION_STILL_IMAGE_CAMERA),
+            android.content.Intent(android.provider.MediaStore.INTENT_ACTION_VIDEO_CAMERA)
+        ).flatMap { pm.queryIntentActivities(it, 0) }
+            .mapTo(HashSet()) { it.activityInfo.packageName }
+    } catch (e: Exception) {
+        emptySet()
+    }.also { cameras = it }
 
     /** Whether colour logos are redrawn as one-colour marks. See [LogoStylizer]. */
     @Volatile

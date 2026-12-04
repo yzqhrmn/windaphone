@@ -139,10 +139,6 @@ class WP81ActionCenter(
 
     private val panel = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
 
-    private val quickRow = LinearLayout(context).apply {
-        orientation = LinearLayout.HORIZONTAL
-    }
-
     private val clearAllRow = CommandRow("clear all", "$ICONS/appbar.close.svg")
     private val allSettingsRow = CommandRow("all settings", "$ICONS/appbar.cog.svg")
 
@@ -628,7 +624,6 @@ class WP81ActionCenter(
 
     // ------------------------------------------------------- toggle grid, editing
 
-
     /** The user's order: saved ids first, then any toggle new since it was saved. */
     private fun orderedToggles(): List<QuickAction> {
         val saved = prefs.getString(PREF_ORDER, null)?.split(",")?.filter { it.isNotBlank() }
@@ -656,16 +651,6 @@ class WP81ActionCenter(
         order.add(to, dragged)
         prefs.edit().putString(PREF_ORDER, order.joinToString(",")).apply()
         Haptics.tap(this)
-        layoutToggles()
-    }
-
-    private fun moveEarlier(id: String) {
-        val order = orderedToggles().map { it.id }.toMutableList()
-        val at = order.indexOf(id)
-        if (at <= 0) return
-        order.removeAt(at)
-        order.add(at - 1, id)
-        prefs.edit().putString(PREF_ORDER, order.joinToString(",")).apply()
         layoutToggles()
     }
 
@@ -748,7 +733,6 @@ class WP81ActionCenter(
 
     // -------------------------------------------------- edit / power / settings
 
-
     private fun buildHeaderButtons() {
         val row = LinearLayout(context).apply {
             orientation = LinearLayout.HORIZONTAL
@@ -782,7 +766,6 @@ class WP81ActionCenter(
     }
 
     // ---------------------------------------------------- brightness and volume
-
 
     private fun buildSliders() {
         fun sliderRow(asset: String, slider: MetroSlider) = LinearLayout(context).apply {
@@ -2522,7 +2505,6 @@ class WP81ActionCenter(
         /** Where the phone's own icon set lives, spelled as everything else spells it. */
         private const val ICONS = "custom_icons_8"
 
-        private const val STATUS_SP = 11.5f
         private const val QUICK_LABEL_SP = 11f
         private const val COMMAND_SP = 11.5f
         private const val TITLE_SP = 15f
@@ -2543,7 +2525,6 @@ class WP81ActionCenter(
         const val PREF_ICON_ONLY = "wp81_ac_toggles_icon_only"
         private const val ICON_ONLY_DP = 30
         private const val QUICK_ICON_ONLY_HEIGHT_DP = 56
-        private const val TOGGLE_STAGGER_MS = 18L
         private const val TOGGLE_IN_MS = 220L
         private const val CLEAR_STAGGER_MS = 45L
         private const val CLEAR_MS = 220L

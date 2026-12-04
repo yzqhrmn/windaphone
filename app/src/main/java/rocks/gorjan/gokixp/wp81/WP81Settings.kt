@@ -127,15 +127,12 @@ class WP81Settings(private val context: Context) {
         }
     }
 
-
     // There is no selected theme to read. The stored `selected_theme` key is left in
     // preferences untouched - a Start screen imported from the desktop launcher carries it,
     // and an import should stay a faithful copy - but it gets no vote on which shell runs,
     // because there is only one.
 
-
     // ========== The app's own icon ==========
-
 
     /**
      * Built-in tiles the user has hidden from Start.
@@ -1118,7 +1115,6 @@ class WP81Settings(private val context: Context) {
     // chrome but needs its own style for the accent colour and the Segoe weights.
     fun getThemeStyleRes(): Int = R.style.Theme_GokiXP_WP81
 
-
     /**
      * Art for a My Computer row carried in from the desktop launcher.
      *
@@ -1127,12 +1123,10 @@ class WP81Settings(private val context: Context) {
      */
     fun getMyComputerIcon(): Int = R.drawable.my_computer_vista_icon
 
-
     /** The folder art, for a folder with no icon of its own. */
     fun getFolderIconRes(): Int = R.drawable.folder_vista
 
     companion object {
-        private const val KEY_SELECTED_THEME = "selected_theme"
         private const val KEY_WP81_APPLIST_SEARCH_FOCUS = "wp81_applist_search_focus"
         private const val KEY_WP81_PHOTO_TILE_VIDEOS = "wp81_photo_tile_videos"
         const val KEY_WP81_ACCENT = "wp81_accent"
@@ -1308,14 +1302,6 @@ class WP81Settings(private val context: Context) {
             "Mauve" to 0xFF76608A.toInt(),
             "Taupe" to 0xFF87794E.toInt(),
         )
-
-
-        /**
-         * The one launcher alias the manifest ships enabled. Anything else reported as
-         * COMPONENT_ENABLED_STATE_DEFAULT is therefore off. Must track android:enabled in
-         * AndroidManifest.xml.
-         */
-        private const val DEFAULT_LAUNCHER_ALIAS = ".LauncherIconXP"
 
     }
 }

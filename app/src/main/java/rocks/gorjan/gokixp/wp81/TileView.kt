@@ -1754,6 +1754,7 @@ class TileView(
     private fun requireFolderPreview(): FolderPreviewView =
         folderPreview ?: FolderPreviewView(context, palette).also { preview ->
             folderPreview = preview
+            preview.folderId = { tile.id }
             preview.visibility = GONE
             frontFace.addView(preview, LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
@@ -3753,7 +3754,10 @@ class TileView(
      * count in front of it where counts are turned on - "(3) Socials".
      */
     private fun applyFolderLabel() {
-        val name = tile.label
+        // The built-in programs are "Metro <name>" so the app list keeps them together;
+        // on a tile the prefix is only width the name needs.
+        val name = if (tile.packageName.startsWith("system.")) tile.label.removePrefix("Metro ")
+        else tile.label
         val marked = hasFolderPreview && notifications.isNotEmpty() && !isEditMode
         val counted = marked && countsEnabled
         label.text = if (counted) "(${formatCount(notifications.sumOf { it.count })}) $name" else name
@@ -4854,7 +4858,6 @@ class TileView(
          */
         private const val COUNT_HEIGHT_FRACTION = 0.253f
 
-
         /**
          * The count's weight: a step up from everything else on the tile.
          *
@@ -4890,7 +4893,6 @@ class TileView(
 
         /** Clearance kept under notification text for the app name. */
         private const val NOTIFICATION_LABEL_GAP_DP = 16
-
 
         // How many lines of notification body a tile can hold under its title.
         private const val BODY_LINES = 3
@@ -5026,7 +5028,6 @@ class TileView(
         /** The air between a reading and what stands beside it. */
         private const val ASIDE_GAP_DP = 5
 
-
         // A widget's reading: how large it may be set, on a 1x1 and on everything else,
         // and how small it may be squeezed before the tile gives up and crops it. Large
         // enough that the ceiling rarely binds - what actually sets the size is the tile,
@@ -5089,8 +5090,6 @@ class TileView(
          */
         private const val FACES_ACROSS = 3
 
-        private const val TAG = "WP81Tile"
-
         /** How far in from the corner every one of those marks sits. */
         private const val CORNER_INSET_DP = 8
 
@@ -5117,9 +5116,6 @@ class TileView(
 
         /** How far a tile with nothing on its reverse tips before falling back. */
         private const val NUDGE_DEGREES = 26f
-
-        /** How strongly the accent tints a tile that is showing the Start background. */
-        private const val BACKGROUND_TINT_ALPHA = 0.45f
 
         /**
          * And how strongly it tints a story's picture or an album cover.

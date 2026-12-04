@@ -99,6 +99,14 @@ class WP81Shell(
      */
     private val clearsNavBar = mutableListOf<View>()
 
+    /** The overlays that always stop above the keys and bring them back as they open. */
+    private val raisesNavBar: List<View> by lazy {
+        // The editing strip too: it sits on the keys' top edge, and with no room kept for
+        // them it was drawn over the back and search keys. refreshNavMode brings the keys
+        // up whenever it appears.
+        listOf(contextMenu, colorPicker, inputDialog, secondaryBar)
+    }
+
     /** The same, for the status strip at the top. See [clearsNavBar] and [setStatusBarShown]. */
     private val clearsStatusBar = mutableListOf<View>()
 
@@ -235,9 +243,17 @@ class WP81Shell(
 
         // Added last so they dim and cover everything, navigation bar included - WP8.1's
         // context menus and prompts take over the whole screen.
-        addView(contextMenu, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        addView(colorPicker, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-        addView(inputDialog, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        // Above the keys, not over them: see clearsNavBar below.
+        addView(contextMenu, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply {
+            bottomMargin = dp(WP81NavBar.HEIGHT_DP)
+        })
+        addView(colorPicker, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply {
+            topMargin = dp(WP81StatusBar.HEIGHT_DP)
+            bottomMargin = dp(WP81NavBar.HEIGHT_DP)
+        })
+        addView(inputDialog, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply {
+            bottomMargin = dp(WP81NavBar.HEIGHT_DP)
+        })
 
         // Topmost: a toast announces something over whatever is on screen, including an
         // open context menu or prompt. Held above the navigation keys so it never covers
@@ -249,15 +265,25 @@ class WP81Shell(
 
         // Everything above that was given the keys' height as a bottom margin, so that
         // hiding them can hand it back. The navigation bar itself is not on the list - it
-        // is the thing being hidden - and neither are the context menu, the colour picker
-        // or the prompt, which deliberately cover the keys as well.
-        clearsNavBar += listOf(pages, settingsPage, folderPage, secondaryBar, iconPicker, toast)
+        // is the thing being hidden. The context menu, the colour picker and the prompt
+        // are: they used to cover the keys too, and the colour picker's foot - and a menu
+        // opened low on the screen - ended up behind them. The keys stay usable over all
+        // three, and back closes each of them.
+        clearsNavBar += listOf(pages, settingsPage, folderPage, secondaryBar, iconPicker, toast,
+            contextMenu, colorPicker, inputDialog)
+        for (overlay in raisesNavBar) when (overlay) {
+            is WP81ContextMenu -> overlay.onOpen = { tuckNavBar(false) }
+            is WP81ColorPicker -> overlay.onOpen = { tuckNavBar(false) }
+            is WP81InputDialog -> overlay.onOpen = { tuckNavBar(false) }
+        }
 
         // And the same again for the strip at the other end. A shorter list: the app bar
         // and the toast are laid out against the bottom edge and never reach the top, and
         // the context menu, the colour picker and the prompt deliberately cover the strip
-        // the way they cover the keys - a prompt takes the whole screen.
-        clearsStatusBar += listOf(pages, settingsPage, folderPage, iconPicker, actionCenter)
+        // the way they cover the keys - a prompt takes the whole screen. The colour picker is
+        // a page of its own, though, and starts under the strip like the other pages.
+        clearsStatusBar += listOf(pages, settingsPage, folderPage, iconPicker, actionCenter,
+            colorPicker)
 
         // The strip's second line is only out while the Action Center is, so the panel
         // says when. See setStatusBarExpanded.
@@ -363,6 +389,8 @@ class WP81Shell(
 
     /** Slides the keys off the bottom edge, or back. */
     fun tuckNavBar(tuck: Boolean) {
+        // Not while a picker, menu or prompt is up: it has kept the keys' room for them.
+        if (tuck && raisesNavBar.any { it.visibility == VISIBLE }) return
         if (!tuck) scheduleIdleHide()
         if (navBarTucked == tuck) return
         navBarTucked = tuck
@@ -462,8 +490,12 @@ class WP81Shell(
             // the host's root once the shell is on screen and is laid out there by a
             // RelativeLayout. See MainActivity.liftWP81Overlays.
             val params = view.layoutParams as? ViewGroup.MarginLayoutParams ?: continue
-            if (params.bottomMargin == inset) continue
-            params.bottomMargin = inset
+            // The picker, the menu and the prompt keep the keys' room even while they
+            // hide themselves on scroll, as the windowed programs do: each brings the
+            // keys back up as it opens, so its foot is never under them.
+            val want = if (view in raisesNavBar && navBarShown) dp(WP81NavBar.HEIGHT_DP) else inset
+            if (params.bottomMargin == want) continue
+            params.bottomMargin = want
             view.layoutParams = params
         }
     }
@@ -872,7 +904,12 @@ class WP81Shell(
     }
 
     private fun animateTo(target: Float, animated: Boolean) {
+        // Felt on every arrival at the other page - swiped, the arrow, the Start key -
+        // and not on a swipe that falls back where it began.
+        val arriving = target != settledProgress
+        settledProgress = target
         if (!animated) { applyPageProgress(target); return }
+        if (arriving) Haptics.page(this)
         ValueAnimator.ofFloat(pageProgress, target).apply {
             duration = PAGE_MS
             interpolator = DecelerateInterpolator()
@@ -885,6 +922,9 @@ class WP81Shell(
      * WP8.1 does not slide the two pages in lockstep: the outgoing page trails at a
      * fraction of the incoming page's speed, which reads as depth rather than a swap.
      */
+    /** The page last settled on, 0 for Start and 1 for the app list. See [animateTo]. */
+    private var settledProgress = 0f
+
     private fun applyPageProgress(p: Float) {
         val wasOnAppList = pageProgress > 0.5f
         pageProgress = p.coerceIn(0f, 1f)

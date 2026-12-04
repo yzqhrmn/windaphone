@@ -1,5 +1,6 @@
 package rocks.gorjan.gokixp.apps.files
 
+import rocks.gorjan.gokixp.wp81.Haptics
 import android.content.Context
 import android.content.Intent
 import android.graphics.Bitmap
@@ -236,10 +237,13 @@ class MetroFilesApp(
         // the point of putting it there: it is the slowest of the moving layers, drifting a
         // fraction of the screen while the sections go by underneath, and that drift is
         // what says the app is one wide surface rather than three screens being swapped.
-        panorama.setTitle("files & photos")
+        panorama.setTitle("files")
         panorama.addPage("recents", pageWithSlot(buildRecentsPage()))
-        panorama.addPage("photos", pageWithSlot(buildPhotosPage()))
         panorama.addPage("browse", pageWithSlot(buildBrowsePage()))
+        // Pictures have a program of their own now - see PhotosApp. The page is still
+        // built, never shown, so the code that fills it has views to fill; it has no
+        // slot of its own and is never the page the strip is put under.
+        buildPhotosPage()
         // The strip belongs to whichever page is under it, and what each section can
         // offer differs - so it is put up again as the panorama settles.
         panorama.onPageSettled = { at ->
@@ -785,7 +789,7 @@ class MetroFilesApp(
         // while the next walk runs rather than emptying itself to announce that it is
         // working.
         if (recents.isEmpty()) fillRecents()
-        if (albums.isEmpty() && album == null) fillPhotos()
+        if (PHOTOS_PAGE_SHOWN && albums.isEmpty() && album == null) fillPhotos()
         Thread {
             val found = try {
                 sweepStorage()
@@ -862,7 +866,7 @@ class MetroFilesApp(
                     keep.add(Recent(child, "", at, child.length()))
                     if (keep.size > RECENTS_MAX) keep.poll()
                 }
-                if (isPicture(child)) pictures.add(child to at)
+                if (PHOTOS_PAGE_SHOWN && isPicture(child)) pictures.add(child to at)
             }
             if (pictures.isEmpty()) continue
             val newest = pictures.sortedByDescending { it.second }
@@ -1047,6 +1051,10 @@ class MetroFilesApp(
     // ---------------------------------------------------------------------- the photos
 
     private fun fillPhotos() {
+        // The page is never shown since Photos became its own program, and filling it
+        // was a tile, a mosaic and a thumbnail for every picture folder on the phone at
+        // every open, for nobody to see.
+        if (!PHOTOS_PAGE_SHOWN) return
         if (!::photosColumn.isInitialized) return
         photosColumn.removeAllViews()
         // Only this page's queue. The two lists beside it may be part-way through theirs.
@@ -2163,11 +2171,17 @@ class MetroFilesApp(
             if (!nameIsUsable(name)) return@show
             val made = File(here, name)
             if (made.exists()) {
+                Haptics.failure(root)
                 onNotify("Files", "There is already something called $name here")
                 return@show
             }
-            if (made.mkdir()) redraw()
-            else onNotify("Files", "Could not make $name")
+            if (made.mkdir()) {
+                Haptics.success(root)
+                redraw()
+            } else {
+                Haptics.failure(root)
+                onNotify("Files", "Could not make $name")
+            }
         }
     }
 
@@ -2242,6 +2256,7 @@ class MetroFilesApp(
             else "Delete $subject? This cannot be undone.",
             "delete"
         ) {
+            Haptics.remove(root)
             endSelecting()
             work {
                 var gone = 0
@@ -2532,8 +2547,8 @@ class MetroFilesApp(
          * as deep as it likes without anything waiting behind it.
          */
         private const val PAGE_RECENTS = 0
-        private const val PAGE_PHOTOS = 1
-        private const val PAGE_BROWSE = 2
+        private const val PAGE_BROWSE = 1
+        private const val PAGE_PHOTOS = 2
         private const val PAGE_COUNT = 3
 
         /** How many of the newest files the page holds. A screenful is about eight. */
@@ -2562,6 +2577,8 @@ class MetroFilesApp(
         // checked-out repository, a folder of a hundred thousand somethings - cannot hold
         // the page up for longer than it takes to read the word "recents".
         private const val SCAN_FOLDER_MAX = 6000
+        /** Whether the photos page is one of this app's sections; see [fillPhotos]. */
+        private const val PHOTOS_PAGE_SHOWN = false
         private const val SCAN_BUDGET_MS = 2_500L
 
         /** The size the platform set an app's own name in, and the shell's page titles. */

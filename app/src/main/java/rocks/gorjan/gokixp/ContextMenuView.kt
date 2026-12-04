@@ -92,17 +92,6 @@ class ContextMenuView @JvmOverloads constructor(
         ResourcesCompat.getFont(context, R.font.segoeui_regular)
     }
 
-    private fun updateExistingMenuItemFonts(isWindows98: Boolean) {
-        // Update fonts for all existing menu items
-        for (i in 0 until childCount) {
-            val child = getChildAt(i)
-            if (child is LinearLayout) {
-                val textView = child.findViewById<TextView>(R.id.menu_item_text)
-                textView?.let { tv -> tv.typeface = menuTypeface }
-            }
-        }
-    }
-
     private fun addMenuItem(item: ContextMenuItem) {
         when {
             item.title.isEmpty() -> {
@@ -257,8 +246,6 @@ class ContextMenuView @JvmOverloads constructor(
     private fun Int.dpToPx(): Int {
         return (this * resources.displayMetrics.density).toInt()
     }
-
-
 
     /**
      * One background. This chose between a drawn Windows 98 border and the XP/Vista

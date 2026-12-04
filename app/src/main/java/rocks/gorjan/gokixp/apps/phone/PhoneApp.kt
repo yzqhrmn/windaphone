@@ -1664,7 +1664,7 @@ class PhoneApp(
                 Haptics.key(it)
                 // A telephone key is felt and heard. The tick alone is what a calculator
                 // does, and this is not one.
-                DialTones.press(key.digit)
+                DialTones.press(context, key.digit)
                 onTap()
             }
             key.held?.let { second ->

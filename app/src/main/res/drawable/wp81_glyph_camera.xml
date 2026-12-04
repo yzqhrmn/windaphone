@@ -1,0 +1,25 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!--
+  wp81_glyph_camera - the Camera tile's mark, as Windows 8.1 drew it.
+
+  A solid body with the viewfinder hump on its top left, the lens cut through it as a
+  ring (a thin gap, a solid band, a round hole), and the flash a slot in the top right.
+  Traced from the 8.1 Start screen's Camera tile.
+
+  Even-odd, so each circle laid over the last flips between body and hole. Emitted white
+  so callers can tint per accent / light-dark theme.
+-->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp"
+    android:height="24dp"
+    android:viewportWidth="480"
+    android:viewportHeight="480">
+    <group
+        android:translateX="-56.5"
+        android:translateY="12.5">
+        <path
+            android:fillColor="#FFFFFFFF"
+            android:fillType="evenOdd"
+            android:pathData="M 66,88 L 105,88 L 105,80 Q 105,65 120,65 L 177,65 Q 192,65 192,80 L 192,88 L 527,88 Q 535,88 535,96 L 535,382 Q 535,390 527,390 L 66,390 Q 58,390 58,382 L 58,96 Q 58,88 66,88 Z M 185,238 A 110,110 0 1,0 405,238 A 110,110 0 1,0 185,238 Z M 200,238 A 95,95 0 1,0 390,238 A 95,95 0 1,0 200,238 Z M 231,238 A 64,64 0 1,0 359,238 A 64,64 0 1,0 231,238 Z M 432,120 L 503,120 L 503,152 L 432,152 Z" />
+    </group>
+</vector>

@@ -316,6 +316,11 @@ class MetroNotepadApp(
      * note that is open - and it swings in about its left edge like every other page in
      * this shell, because that is what going somewhere looks like here.
      */
+    /** Opens the note with this id, for a search that found it. */
+    fun openNoteById(id: String) {
+        notes.firstOrNull { it.id == id }?.let { openNote(it) }
+    }
+
     private fun openNote(note: Note) {
         closeNote(save = true, animated = false)
         current = note

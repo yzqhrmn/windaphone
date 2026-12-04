@@ -85,7 +85,113 @@ class AppListView(
     /** Tapping an AI app under the results: hand it the query. */
     var onAsk: ((WP81Search.Assistant, String) -> Unit)? = null
 
-    override val searchHint: String get() = "search apps, web, ai"
+    override val searchHint: String get() = "search phone, web, ai"
+
+    // ---------------------------------------------------------------- the rest of the phone
+
+    /** Tapping a hit from the rest of the phone. The host knows where each one opens. */
+    var onPhoneHit: ((PhoneSearch.Hit) -> Unit)? = null
+
+    /** The launcher's own settings, read on the main thread as each search goes out. */
+    var launcherSettings: (() -> List<PhoneSearch.LauncherRow>)? = null
+
+    private val phonePanel = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
+    private val phoneHandler = Handler(Looper.getMainLooper())
+    private val phoneSearcher = Executors.newSingleThreadExecutor { runnable ->
+        Thread(runnable, "wp81-phone-search").apply { isDaemon = true }
+    }
+
+    /** Counts searches, so an answer to a query since typed over is dropped. */
+    private var phoneGeneration = 0
+    private var phoneQuery = ""
+    private var phoneHits: List<PhoneSearch.Hit> = emptyList()
+    private val phoneRun = Runnable { runPhoneSearch() }
+
+    private fun queuePhoneSearch(query: String) {
+        if (query == phoneQuery) return
+        phoneQuery = query
+        phoneGeneration++
+        phoneHandler.removeCallbacks(phoneRun)
+        if (isHiddenQuery(query)) {
+            showHiddenRow()
+            return
+        }
+        if (query.length < 2) {
+            showPhoneHits(emptyList())
+            return
+        }
+        // Not on every letter: a word typed quickly is one search, not six.
+        phoneHandler.postDelayed(phoneRun, PHONE_DEBOUNCE_MS)
+    }
+
+    private fun runPhoneSearch() {
+        val query = phoneQuery
+        val generation = phoneGeneration
+        val rows = try {
+            launcherSettings?.invoke().orEmpty()
+        } catch (e: Exception) {
+            emptyList()
+        }
+        val appContext = context.applicationContext
+        phoneSearcher.execute {
+            val hits = PhoneSearch.search(appContext, query, rows)
+            phoneHandler.post {
+                if (generation == phoneGeneration) showPhoneHits(hits)
+            }
+        }
+    }
+
+    private fun showPhoneHits(hits: List<PhoneSearch.Hit>) {
+        phoneHits = hits
+        phonePanel.removeAllViews()
+        if (hits.isEmpty()) {
+            phonePanel.visibility = GONE
+            return
+        }
+        phonePanel.visibility = VISIBLE
+        val font = ResourcesCompat.getFont(context, R.font.segoeui_regular)
+        var section: PhoneSearch.Kind? = null
+        for (hit in hits) {
+            if (hit.kind != section) {
+                section = hit.kind
+                phonePanel.addView(TextView(context).apply {
+                    text = hit.kind.title
+                    textSize = 22f
+                    typeface = ResourcesCompat.getFont(context, R.font.segoeui_light)
+                    setTextColor(palette.accent)
+                    setPadding(dp(24), dp(14), dp(24), dp(2))
+                }, LinearLayout.LayoutParams(
+                    LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+            }
+            val row = LinearLayout(context).apply {
+                orientation = LinearLayout.VERTICAL
+                setPadding(dp(24), dp(6), dp(24), dp(6))
+                isClickable = true
+                setOnClickListener { onPhoneHit?.invoke(hit) }
+                TiltEffect.apply(this)
+            }
+            row.addView(TextView(context).apply {
+                text = hit.title
+                textSize = 18f
+                typeface = font
+                isSingleLine = true
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setTextColor(palette.foreground)
+            })
+            if (hit.detail.isNotBlank()) row.addView(TextView(context).apply {
+                text = hit.detail
+                textSize = 13f
+                typeface = font
+                isSingleLine = true
+                ellipsize = android.text.TextUtils.TruncateAt.END
+                setTextColor(palette.foregroundSubtle)
+            })
+            phonePanel.addView(row, LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+        }
+        // A little air before the web row, so the two do not read as one list.
+        phonePanel.setPadding(0, 0, 0, dp(8))
+    }
 
     // ---------------------------------------------------------------- web & ai rows
 
@@ -201,6 +307,8 @@ class AppListView(
 
     override fun onSearchExtrasUpdate(query: String) {
         webRow.text = "search ${engineName()} for \"$query\""
+        queuePhoneSearch(query)
+        checkHiddenQuery(query)
     }
 
     private fun engineName(): String {
@@ -211,14 +319,14 @@ class AppListView(
     override fun applyPalette(p: WP81Palette) {
         super.applyPalette(p)
         paintExtras()
+        if (phoneHits.isNotEmpty()) showPhoneHits(phoneHits)
     }
 
     /**
      * Whether the apps the user has put away are on show.
      *
-     * Off every time the page is built. Hiding an app is the user saying they do not want
-     * to see it, and a launcher that came back up still showing the lot would have made
-     * that a one-time filter rather than a setting.
+     * Only ever for one search: typing [HiddenAppsLock.QUERY] and getting past the lock
+     * turns it on, and closing the search turns it off again, so the next look asks again.
      */
     private var showingHidden = false
 
@@ -228,19 +336,98 @@ class AppListView(
     /** Every app there is, hidden ones included, filed. See [showApps]. */
     private var allApps: List<AppInfo> = emptyList()
 
-    /** The rail's second command: the hidden apps, shown or put back. */
-    private val hiddenToggle: ImageView
+    /**
+     * Asked to let the user in to the hidden apps. The host shows the lock and calls the
+     * function it is handed once the user is through; a lock given up on calls nothing.
+     */
+    var onUnlockHidden: ((onUnlocked: () -> Unit) -> Unit)? = null
+
+    /** Whether the lock has already been put up for this typing of the words. */
+    private var askedForHidden = false
+
+    private fun isHiddenQuery(query: String) = query.trim().lowercase() == HiddenAppsLock.QUERY
+
+    private fun checkHiddenQuery(query: String) {
+        if (!isHiddenQuery(query)) {
+            askedForHidden = false
+            return
+        }
+        if (askedForHidden) return
+        askedForHidden = true
+        askToShowHidden()
+    }
+
+    /** Puts the lock up, unless the hidden apps are already out or there are none. */
+    private fun askToShowHidden() {
+        if (showingHidden || hiddenPackages.isEmpty()) return
+        val ask = onUnlockHidden ?: return
+        ask {
+            showingHidden = true
+            showApps()
+            showHiddenRow()
+        }
+    }
+
+    /**
+     * What sits under the list while the words are typed, in place of the rest of the
+     * phone's answers - which would otherwise offer the settings that mention hidden apps,
+     * and a tap on one of those took the user to settings rather than to their apps.
+     */
+    private fun showHiddenRow() {
+        phoneHits = emptyList()
+        phonePanel.removeAllViews()
+        if (showingHidden) {
+            phonePanel.visibility = GONE
+            return
+        }
+        phonePanel.visibility = VISIBLE
+        val font = ResourcesCompat.getFont(context, R.font.segoeui_regular)
+        val row = LinearLayout(context).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(24), dp(10), dp(24), dp(10))
+            if (hiddenPackages.isNotEmpty()) {
+                isClickable = true
+                setOnClickListener { askToShowHidden() }
+                TiltEffect.apply(this)
+            }
+        }
+        row.addView(TextView(context).apply {
+            text = "hidden apps"
+            textSize = 18f
+            typeface = font
+            setTextColor(palette.foreground)
+        })
+        row.addView(TextView(context).apply {
+            text = if (hiddenPackages.isEmpty()) "you haven't hidden any apps" else "tap to unlock"
+            textSize = 13f
+            typeface = font
+            setTextColor(palette.foregroundSubtle)
+        })
+        phonePanel.addView(row, LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.MATCH_PARENT, LinearLayout.LayoutParams.WRAP_CONTENT))
+    }
+
+    override fun onSearchEnded() {
+        askedForHidden = false
+        phoneQuery = ""
+        if (!showingHidden) return
+        showingHidden = false
+        showApps()
+    }
 
     init {
         build()
-        hiddenToggle = addRailButton(eye(EYE_HIDE)) {
-            showingHidden = !showingHidden
-            hiddenToggle.setImageDrawable(eye(if (showingHidden) EYE_SHOW else EYE_HIDE))
-            showApps()
+        addRailButton(SvgIcon.fromAsset(context, "custom_icons_8/appbar.sort.svg")) {
+            onSortButton?.invoke(dp(MetroIndexList.BAND_DP + MetroIndexList.RING_DP * 2).toFloat())
         }
         refreshSearchExtras()
+        phonePanel.visibility = GONE
+        setSearchTrailer(phonePanel)
         onSearchSubmit = { typed, matches ->
             when {
+                isHiddenQuery(typed) -> if (showingHidden) {
+                    matches.firstOrNull()?.let { onLaunch?.invoke(it) }
+                } else askToShowHidden()
                 typed.isNotBlank() && WP81Search.webFirst(context) -> onSearchWeb?.invoke(typed)
                 // The one at the top, however many there are. The list is already sorted
                 // by how well each answers the query, so the first of them is the app the
@@ -255,15 +442,15 @@ class AppListView(
         }
     }
 
-    /** One of the eyes from the phone's own icon set, drawn in the ring's ink. */
-    private fun eye(name: String) = SvgIcon.fromAsset(context, "$ICON_DIR/$name")
-
     fun setApps(apps: List<AppInfo>, hidden: Set<String> = emptySet()) {
         // A fresh list is the one moment the art can have changed underneath the cache:
         // it is what an install, an uninstall, a chosen icon and a theme swap all end in.
         // Anything still being resolved is about the old list, and is counted out by the
         // batch rather than filed under the new one.
         glyphs.clear()
+        // An install or an update is what a fresh list follows; either can change both.
+        installedAt.clear()
+        categoryOf.clear()
         pending.clear()
         queued.clear()
         swept = false
@@ -291,7 +478,7 @@ class AppListView(
         val visible =
             if (showingHidden || hiddenPackages.isEmpty()) allApps
             else allApps.filterNot { it.packageName in hiddenPackages }
-        setItems(visible)
+        setItems(ordered(visible))
         // Artwork for whatever has just appeared. The sweep in [AppHolder.bind] runs once,
         // off the first row ever drawn, and these were not in the list when it did.
         if (swept) visible.forEach { request(it, urgent = false) }
@@ -471,8 +658,104 @@ class AppListView(
 
     override fun letterOf(item: AppInfo): Char = bucketOf(item.name)
 
+    // ---------------------------------------------------------------- sorting
+
+    /** How the list is ordered, and so what its sections are. */
+    enum class Sort(val label: String) {
+        NAME("name"),
+        INSTALLED("date"),
+        CATEGORY("category")
+    }
+
+    private val sortPrefs = context.getSharedPreferences(
+        rocks.gorjan.gokixp.MainActivity.PREFS_NAME, Context.MODE_PRIVATE)
+
+    var sort: Sort = Sort.entries.firstOrNull {
+        it.name == sortPrefs.getString(KEY_SORT, null)
+    } ?: Sort.NAME
+        set(value) {
+            if (field == value) return
+            field = value
+            sortPrefs.edit().putString(KEY_SORT, value.name).apply()
+            showApps()
+            scrollToTop()
+        }
+
+    /** The sort ring was tapped; [anchorY] is its bottom edge, for a menu to hang from. */
+    var onSortButton: ((anchorY: Float) -> Unit)? = null
+
+    /** When each package was first installed, asked of the package manager once. */
+    private val installedAt = HashMap<String, Long>()
+
+    /** Each package's Play category, as a heading. */
+    private val categoryOf = HashMap<String, String>()
+
+    private fun installedAt(app: AppInfo): Long = installedAt.getOrPut(app.packageName) {
+        if (app.packageName.startsWith("system.")) 0L
+        else try {
+            context.packageManager.getPackageInfo(app.packageName, 0).firstInstallTime
+        } catch (e: Exception) { 0L }
+    }
+
+    private fun categoryOf(app: AppInfo): String = categoryOf.getOrPut(app.packageName) {
+        if (app.packageName.startsWith("system.")) return@getOrPut "metro"
+        val cat = try {
+            context.packageManager.getApplicationInfo(app.packageName, 0).category
+        } catch (e: Exception) { -1 }
+        when (cat) {
+            android.content.pm.ApplicationInfo.CATEGORY_GAME -> "games"
+            android.content.pm.ApplicationInfo.CATEGORY_AUDIO -> "music & audio"
+            android.content.pm.ApplicationInfo.CATEGORY_VIDEO -> "video"
+            android.content.pm.ApplicationInfo.CATEGORY_IMAGE -> "photos"
+            android.content.pm.ApplicationInfo.CATEGORY_SOCIAL -> "social"
+            android.content.pm.ApplicationInfo.CATEGORY_NEWS -> "news"
+            android.content.pm.ApplicationInfo.CATEGORY_MAPS -> "maps & travel"
+            android.content.pm.ApplicationInfo.CATEGORY_PRODUCTIVITY -> "productivity"
+            android.content.pm.ApplicationInfo.CATEGORY_ACCESSIBILITY -> "accessibility"
+            else -> "other"
+        }
+    }
+
+    /** [apps], already in name order, put in the order [sort] asks for. */
+    private fun ordered(apps: List<AppInfo>): List<AppInfo> = when (sort) {
+        Sort.NAME -> apps
+        // Newest first. The launcher's own programs came with it, and go to the end.
+        Sort.INSTALLED -> apps.sortedByDescending { installedAt(it) }
+        // Named categories A to Z, the leftovers after them, and within each by name.
+        Sort.CATEGORY -> apps.sortedWith(compareBy<AppInfo>(
+            { categoryOf(it) == "other" }, { categoryOf(it) == "metro" }, { categoryOf(it) }))
+    }
+
+    override fun groupOf(item: AppInfo): String? = when (sort) {
+        Sort.NAME -> null
+        Sort.CATEGORY -> categoryOf(item)
+        Sort.INSTALLED -> installedLabel(installedAt(item))
+    }
+
+    private fun installedLabel(at: Long): String {
+        if (at <= 0L) return "came with the phone"
+        val now = java.util.Calendar.getInstance()
+        val then = java.util.Calendar.getInstance().apply { timeInMillis = at }
+        fun dayStart(c: java.util.Calendar) = (c.clone() as java.util.Calendar).apply {
+            set(java.util.Calendar.HOUR_OF_DAY, 0); set(java.util.Calendar.MINUTE, 0)
+            set(java.util.Calendar.SECOND, 0); set(java.util.Calendar.MILLISECOND, 0)
+        }.timeInMillis
+        val days = ((dayStart(now) - dayStart(then)) / 86_400_000L).toInt()
+        return when {
+            days <= 0 -> "today"
+            days == 1 -> "yesterday"
+            days < 7 -> "this week"
+            days < 31 -> "this month"
+            now.get(java.util.Calendar.YEAR) == then.get(java.util.Calendar.YEAR) ->
+                java.text.SimpleDateFormat("MMMM", java.util.Locale.getDefault()).format(then.time).lowercase()
+            else ->
+                java.text.SimpleDateFormat("MMMM yyyy", java.util.Locale.getDefault()).format(then.time).lowercase()
+        }
+    }
+
     override fun matches(item: AppInfo, query: String): Boolean =
-        (lowered[item.packageName] ?: item.name.lowercase()).contains(query)
+        if (showingHidden && query == HiddenAppsLock.QUERY) item.packageName in hiddenPackages
+        else (lowered[item.packageName] ?: item.name.lowercase()).contains(query)
 
     override fun createHolder(): ItemHolder = AppHolder().also { holders.add(it) }
 
@@ -634,7 +917,11 @@ class AppListView(
     }
 
     private companion object {
+        private const val KEY_SORT = "wp81_app_list_sort"
         const val TAG = "WP81AppList"
+
+        /** How long typing has to pause before the rest of the phone is asked. */
+        const val PHONE_DEBOUNCE_MS = 180L
 
         const val ROW_DP = 62
 
@@ -650,11 +937,6 @@ class AppListView(
          * around it than the square needed.
          */
         const val GLYPH_DP = 24
-
-        /** The phone's own icon set, which the rail's eyes are drawn from. */
-        const val ICON_DIR = "custom_icons_8"
-        const val EYE_HIDE = "appbar.eye.hide.svg"
-        const val EYE_SHOW = "appbar.eye.svg"
 
         /** What is left of a hidden app's row when it is being shown anyway. */
         const val HIDDEN_ALPHA = 0.7f

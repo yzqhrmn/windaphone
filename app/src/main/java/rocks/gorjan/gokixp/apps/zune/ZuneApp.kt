@@ -175,7 +175,6 @@ class ZuneApp(
         val position: Int
     )
 
-
     private val queueRows = mutableListOf<QueueRowRef>()
 
     // Each list rebuilds itself from the library; these are the columns they fill.
@@ -1337,6 +1336,15 @@ class ZuneApp(
      * Called again after the permission prompt is answered, so granting access fills the
      * lists where they stand rather than asking the user to leave and come back.
      */
+    /** A song asked for before the library had been read. */
+    private var pendingTrack: Long? = null
+
+    /** Plays the song with this media id, with the rest of the library queued after it. */
+    fun playTrack(id: Long) {
+        val index = library.indexOfFirst { it.id == id }
+        if (index >= 0) playFrom(library, index) else pendingTrack = id
+    }
+
     fun refreshLibrary() {
         if (!hasAudioPermission()) {
             library = emptyList()
@@ -1350,6 +1358,7 @@ class ZuneApp(
             handler.post {
                 library = found
                 playlists = lists
+                pendingTrack?.let { id -> pendingTrack = null; playTrack(id) }
                 if (found.isEmpty()) bindAll("no music on this phone") else bindAll(null)
             }
         }.start()
@@ -2644,10 +2653,6 @@ class ZuneApp(
     } catch (e: IllegalStateException) {
         0
     }
-
-    /** MediaStore's way of saying a file has no tag is not a thing to show a user. */
-    private fun clean(value: String?): String =
-        value.orEmpty().takeUnless { it == UNKNOWN_TAG }.orEmpty()
 
     private fun font(res: Int): Typeface? = ResourcesCompat.getFont(context, res)
 

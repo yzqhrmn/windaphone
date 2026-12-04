@@ -112,10 +112,23 @@ internal fun MainActivity.addAppToOpenWP81Folder() {
     val shell = wp81Shell ?: return
     val folderId = wp81OpenFolderId ?: return
     shell.openAppPicker(onCancel = { reopenWP81Folder(folderId) }) { app ->
-        // A copy, wherever else that app already is. Putting something in a folder
-        // used to take it out of everywhere else - the tile on Start went dark the
-        // moment it was filed - which made a folder somewhere to hide things rather
-        // than somewhere to also keep them. See [pinWP81Tile].
+        addAppToWP81Folder(app, folderId)
+        reopenWP81Folder(folderId)
+        showNotification("Added to folder", app.name)
+    }
+}
+
+/**
+ * Files a tile for [app] into the folder [folderId], on the end of it.
+ *
+ * A copy, wherever else that app already is. Putting something in a folder used to take
+ * it out of everywhere else - the tile on Start went dark the moment it was filed - which
+ * made a folder somewhere to hide things rather than somewhere to also keep them. See
+ * [pinWP81Tile].
+ */
+internal fun MainActivity.addAppToWP81Folder(app: AppInfo, folderId: String) {
+    wp81Shell?.let { rocks.gorjan.gokixp.wp81.Haptics.success(it.startScreen) }
+    run {
         desktopIcons.add(
             DesktopIcon(
                 name = app.name,
@@ -131,8 +144,6 @@ internal fun MainActivity.addAppToOpenWP81Folder() {
         )
         saveDesktopIcons()
         refreshWP81Tiles()
-        reopenWP81Folder(folderId)
-        showNotification("Added to folder", app.name)
     }
 }
 
@@ -217,6 +228,7 @@ internal fun MainActivity.removeWP81TileFromFolder(tile: rocks.gorjan.gokixp.wp8
     val shell = wp81Shell ?: return
     val icon = desktopIcons.firstOrNull { it.id == tile.id } ?: return
     val folderId = icon.parentFolderId ?: return
+    rocks.gorjan.gokixp.wp81.Haptics.remove(shell.startScreen)
 
     // Which surface the folder is being looked into, read before the rebuild: the wall
     // closes its own gap whenever it is rebuilt, so afterwards there is nothing to ask.
@@ -277,6 +289,7 @@ internal fun MainActivity.resizeWP81FolderTiles(folderId: String, size: rocks.go
     val inWall = shell.startScreen.openFolderId == folderId
 
     children.forEach { it.wp81TileSize = size.name }
+    rocks.gorjan.gokixp.wp81.Haptics.tap(shell)
     saveDesktopIcons()
 
     shell.exitEditModeEverywhere()
@@ -446,7 +459,11 @@ internal fun MainActivity.openWP81Folder(folder: rocks.gorjan.gokixp.wp81.Tile) 
         folder.label,
         contents,
         notifications = { child -> wp81NotificationsFor(child) },
-        tileColors = { child -> colors[child.id] ?: folderColor },
+        // The app's own colour wherever it was painted, then the folder's. See
+        // WP81TileHost.colorFor.
+        tileColors = { child ->
+            if (colors.isEmpty()) null else wp81ColorFor(child) ?: folderColor
+        },
         // The same four the wall is built from: a program's tile is live on this page
         // as well, and a page is where a folder inside a folder is opened.
         liveWidget = { child -> wp81LiveWidgetContent(child) },

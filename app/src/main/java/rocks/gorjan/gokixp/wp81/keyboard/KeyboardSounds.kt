@@ -185,6 +185,9 @@ internal object KeyboardSounds {
 
     private fun play(effect: Int) {
         if (!enabled) return
+        // The clicks play on the media stream, which silent mode leaves alone - so the
+        // ringer is asked here instead. See PhoneSilence.
+        audio?.let { if (it.ringerMode != AudioManager.RINGER_MODE_NORMAL) return }
         val id = sounds[effect]
         val mixer = pool
         if (mixer != null && id != null && synchronized(ready) { id in ready }) {

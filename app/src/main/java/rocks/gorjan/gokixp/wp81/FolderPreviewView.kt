@@ -61,8 +61,13 @@ class FolderPreviewView(
         /** Flat artwork, to be drawn in the tile's foreground colour rather than as-is. */
         val tint: Boolean,
         /** How much of its own canvas the artwork covers. See MonochromeIconProvider. */
-        val contentRatio: Float = 1f
+        val contentRatio: Float = 1f,
+        /** The colour the app's own tile wears, filling its square; null leaves the face. */
+        val color: Int? = null
     )
+
+    /** Which folder this is the face of, for [staticFolders]. Read when a square would turn. */
+    var folderId: () -> String? = { null }
 
     private var entries: List<Entry> = emptyList()
 
@@ -258,6 +263,7 @@ class FolderPreviewView(
      */
     private fun rotateOne() {
         if (!turnsEnabled || paused || contentsHidden || !isShown) return
+        if (folderId() in staticFolders) return
         if (shown.isEmpty() || entries.size <= shown.size) return
 
         val slot = nextSlot % shown.size
@@ -296,7 +302,7 @@ class FolderPreviewView(
         if (y < 0 || y >= gridBottom(height) || x < 0 || x >= width) return null
         val col = (0 until columns).firstOrNull { x < colEdge(it + 1, width) } ?: return null
         val row = (0 until rows).firstOrNull { y < rowEdge(it + 1, height) } ?: return null
-        val i = col * rows + row
+        val i = row * columns + col
         return shown.getOrNull(i)?.let { entries.getOrNull(it) }
     }
 
@@ -335,13 +341,11 @@ class FolderPreviewView(
         if (cells.isEmpty()) return
         // Edge to edge and against the top of the tile: the squares are the tile, divided,
         // so there is nothing to centre them in and nothing between them but the line.
-        // Column by column rather than row by row: a folder rarely has enough in it to
-        // fill a wide tile, and filling across would leave the lower rows empty and the
-        // squares strung out along the top. Down then across keeps whatever there is as a
-        // block against the left edge, however few of them there are.
+        // Row by row, left to right, the way the folder lays its tiles out once open:
+        // the order the user arranged inside it reads the same closed as open.
         for (i in cells.indices) {
-            val col = i / rows
-            val row = i % rows
+            val col = i % columns
+            val row = i / columns
             cells[i].layout(
                 colEdge(col, width),
                 rowEdge(row, height),
@@ -395,6 +399,8 @@ class FolderPreviewView(
     private inner class Slot(context: Context) : View(context) {
 
         private var icon: Drawable? = null
+        private var fill: Int? = null
+        private val fillPaint = Paint()
         private var tint = false
         private var ratio = 1f
 
@@ -416,6 +422,7 @@ class FolderPreviewView(
             // instance rather than on the draw.
             icon = entry?.icon?.let { it.constantState?.newDrawable()?.mutate() ?: it }
             tint = entry?.tint == true
+            fill = entry?.color
             ratio = entry?.contentRatio ?: 1f
             invalidate()
         }
@@ -473,6 +480,10 @@ class FolderPreviewView(
             val saved = canvas.save()
             canvas.clipRect(0f, 0f, width.toFloat(), height.toFloat())
             canvas.translate(0f, slideOffset)
+            fill?.let {
+                fillPaint.color = it
+                canvas.drawRect(0f, 0f, width.toFloat(), height.toFloat(), fillPaint)
+            }
             icon?.let { drawIcon(canvas, it, side) }
             canvas.restoreToCount(saved)
         }
@@ -531,6 +542,13 @@ class FolderPreviewView(
          */
         @JvmStatic
         var turnsEnabled = true
+
+        /**
+         * Folders whose live tile is off: they show their first apps, in the order they
+         * were arranged inside, and never turn a square over. Set per folder from its menu.
+         */
+        @JvmStatic
+        var staticFolders: Set<String> = emptySet()
 
         /**
          * More, smaller squares on folder tiles two rows deep or more: three rows of them

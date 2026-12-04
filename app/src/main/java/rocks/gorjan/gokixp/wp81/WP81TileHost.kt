@@ -215,11 +215,21 @@ class WP81TileHost(
         // the rest: it is the one solid block among the windows, which is what makes it
         // stand out. Only the tiles left to the accent become windows onto the picture.
         tileColors[tile.id]?.let { return it }
+        // Failing that, the colour the same app wears anywhere else - its tile on Start
+        // first. A copy filed in a folder is the same app, and the colour it was given is
+        // the colour it is known by.
+        val all = icons()
+        if (!tile.packageName.startsWith("folder_")) {
+            all.filter { it.packageName == tile.packageName && it.id != tile.id }
+                .sortedBy { if (it.parentFolderId == null) 0 else 1 }
+                .firstNotNullOfOrNull { tileColors[it.id] }
+                ?.let { return it }
+        }
         // Failing one of its own, a tile filed in a folder wears the folder's: a folder is
         // one thing on the wall and opens into one band, and a row of tiles inside it in
         // the plain accent read as having escaped from somewhere else. Painting one of
         // them still overrides this - what the user set by hand is never guessed over.
-        val parent = icons().firstOrNull { it.id == tile.id }?.parentFolderId ?: return null
+        val parent = all.firstOrNull { it.id == tile.id }?.parentFolderId ?: return null
         return tileColors[parent]
     }
 
@@ -642,7 +652,7 @@ class WP81TileHost(
             "system.alarms" to Tile.Kind.LIVE_CLOCK,
             "system.weather" to Tile.Kind.LIVE_WEATHER,
             "system.news" to Tile.Kind.LIVE_NEWS,
-            "system.files" to Tile.Kind.LIVE_PHOTOS,
+            "system.photos" to Tile.Kind.LIVE_PHOTOS,
             "system.people" to Tile.Kind.LIVE_PEOPLE,
             "system.battery" to Tile.Kind.LIVE_BATTERY
         )

@@ -1219,8 +1219,6 @@ class KeyboardView(
         }
     }
 
-
-
     /** A second instance of a glyph, for a corner mark. See [hintGlyphs]. */
     private fun hintGlyphFor(action: Action): Drawable? = hintGlyphs.getOrPut(action) {
         when (action) {
@@ -1606,7 +1604,5 @@ class KeyboardView(
         /** What a navigation bar is, and has been, when the system will not say. */
         private const val FALLBACK_BAR_DP = 48f
 
-        /** The alternates row: how tall each cell is against a key. */
-        private const val POPUP_HEIGHT = 0.82f
     }
 }

@@ -1,163 +1,275 @@
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>Windows XP Launcher</title>
-    <link rel="stylesheet" href="src/css/main.css">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Windaphone - Windows Phone 8.1 launcher for Android</title>
+<meta name="description" content="A Windows Phone 8.1 style launcher for Android: live tiles, Metro apps, a full keyboard, and everything this fork adds to the original.">
+<style>
+  :root {
+    --bg: #000; --fg: #fff; --dim: #a0a0a0; --accent: #1ba1e2;
+    --tile-gap: 8px;
+    font-family: "Segoe UI", "Segoe WP", "Selawik", "Open Sans", system-ui, sans-serif;
+  }
+  * { box-sizing: border-box; }
+  html { scroll-behavior: smooth; }
+  body { margin: 0; background: var(--bg); color: var(--fg); line-height: 1.45; }
+  a { color: var(--accent); }
+  .wrap { max-width: 1080px; margin: 0 auto; padding: 0 24px; }
+
+  header { padding: 56px 0 24px; }
+  .eyebrow { text-transform: uppercase; letter-spacing: .08em; font-size: 14px; font-weight: 600; }
+  h1 { font-weight: 200; font-size: clamp(56px, 11vw, 120px); line-height: .95; margin: 8px 0 16px; letter-spacing: -0.02em; }
+  .lead { font-size: 20px; font-weight: 300; max-width: 720px; color: #ddd; }
+  .buttons { display: flex; gap: 12px; flex-wrap: wrap; margin-top: 24px; }
+  .btn { display: inline-block; padding: 10px 22px; border: 2px solid var(--fg); color: var(--fg); text-decoration: none; font-weight: 600; }
+  .btn.primary { background: var(--accent); border-color: var(--accent); }
+  .btn:hover { background: var(--fg); color: #000; border-color: var(--fg); }
+
+  /* pivot headers */
+  nav.pivot { position: sticky; top: 0; z-index: 5; background: rgba(0,0,0,.92); backdrop-filter: blur(6px);
+    padding: 10px 0; white-space: nowrap; overflow-x: auto; scrollbar-width: none; }
+  nav.pivot::-webkit-scrollbar { display: none; }
+  nav.pivot a { font-size: 34px; font-weight: 300; color: #555; text-decoration: none; margin-right: 22px; transition: color .15s; }
+  nav.pivot a.on, nav.pivot a:hover { color: var(--fg); }
+
+  section { padding: 32px 0 24px; }
+  h2 { font-weight: 300; font-size: 44px; margin: 0 0 18px; }
+  h3 { font-weight: 400; font-size: 22px; margin: 26px 0 8px; }
+  ul.list { list-style: none; padding: 0; margin: 0; }
+  ul.list li { padding: 10px 0 10px 18px; border-left: 3px solid var(--accent); margin-bottom: 8px; background: #0d0d0d; padding-right: 12px; }
+  ul.list li b { font-weight: 600; }
+  p.dim, .dim { color: var(--dim); }
+
+  /* tile wall */
+  .tiles { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); grid-auto-flow: dense; gap: var(--tile-gap); }
+  .tile { background: var(--accent); min-height: 150px; padding: 12px; display: flex; flex-direction: column; justify-content: flex-end;
+    position: relative; overflow: hidden; transition: transform .12s; }
+  .tile:hover { transform: scale(.97); }
+  .tile.wide { grid-column: span 2; }
+  .tile.big { grid-column: span 2; grid-row: span 2; }
+  .tile .glyph { position: absolute; top: 14px; left: 14px; font-size: 34px; line-height: 1; }
+  .tile .name { font-size: 15px; font-weight: 600; }
+  .tile .text { font-size: 14px; font-weight: 300; margin-top: 4px; opacity: .95; }
+  .c1 { background: #1ba1e2; } .c2 { background: #a20025; } .c3 { background: #60a917; } .c4 { background: #fa6800; }
+  .c5 { background: #6a00ff; } .c6 { background: #008a00; } .c7 { background: #d80073; } .c8 { background: #0050ef; }
+  .c9 { background: #e3c800; color: #000; } .c10 { background: #647687; } .c11 { background: #00aba9; } .c12 { background: #825a2c; }
+
+  /* changes table */
+  .changes { display: grid; grid-template-columns: repeat(auto-fit, minmax(300px, 1fr)); gap: 16px; }
+  .card { background: #111; padding: 18px 20px; border-top: 4px solid var(--accent); }
+  .card h3 { margin-top: 0; }
+  .card ul { margin: 0; padding-left: 18px; }
+  .card li { margin: 6px 0; }
+  .new { display: inline-block; background: var(--accent); color: #fff; font-size: 11px; font-weight: 700; padding: 1px 6px; margin-left: 6px; vertical-align: middle; letter-spacing: .05em; }
+
+  /* accent picker */
+  .accents { display: flex; gap: 6px; flex-wrap: wrap; margin-top: 12px; }
+  .accents button { width: 30px; height: 30px; border: 2px solid transparent; cursor: pointer; padding: 0; }
+  .accents button.on { border-color: #fff; }
+
+  code { background: #1a1a1a; padding: 2px 6px; font-size: 14px; }
+  pre { background: #111; padding: 14px; overflow-x: auto; }
+  footer { padding: 40px 0 60px; color: var(--dim); font-size: 14px; border-top: 1px solid #222; margin-top: 40px; }
+  @media (max-width: 560px) {
+    .tiles { grid-template-columns: repeat(2, 1fr); }
+    .tile { min-height: 120px; }
+    nav.pivot a { font-size: 26px; }
+    h2 { font-size: 36px; }
+  }
+  @media (prefers-reduced-motion: reduce) { html { scroll-behavior: auto; } .tile { transition: none; } }
+</style>
 </head>
 <body>
-    <!-- Main Container -->
-    <div id="main-background" class="main-background">
 
-        <!-- Gesture Bar Background (Mobile) -->
-        <div id="gesture-bar-background" class="gesture-bar-background"></div>
+<header class="wrap">
+  <div class="eyebrow" style="color:var(--accent)">android launcher</div>
+  <h1>windaphone</h1>
+  <p class="lead">The Windows Phone 8.1 Start screen on a modern Android phone: live tiles, the app list, Metro apps written from scratch, and a full keyboard for the whole phone.</p>
+  <p class="dim">A fork of the launcher by Gorjan Jovanovski. Android 10 or newer.</p>
+  <div class="accents" id="accents" aria-label="Try an accent colour"></div>
+  <div class="buttons">
+    <a class="btn primary" href="https://github.com/yzqhrmn/windaphone/releases">download</a>
+    <a class="btn" href="https://github.com/yzqhrmn/windaphone">source code</a>
+    <a class="btn" href="#changes">what's new in this fork</a>
+  </div>
+</header>
 
-        <!-- Desktop Icons Container -->
-        <div id="desktop-icons-container" class="desktop-icons-container">
-            <!-- Icons will be dynamically added here -->
-        </div>
+<nav class="pivot wrap" id="pivot">
+  <a href="#start" class="on">start</a><a href="#apps">apps</a><a href="#keyboard">keyboard</a><a href="#feel">feel</a><a href="#changes">what changed</a><a href="#install">install</a>
+</nav>
 
-        <!-- Floating Windows Container -->
-        <div id="floating-windows-container" class="floating-windows-container">
-            <!-- Floating windows will be added here -->
-        </div>
+<main class="wrap">
 
-        <!-- Taskbar -->
-        <div id="taskbar-container" class="taskbar-container">
-            <!-- Taskbar Background -->
-            <div class="taskbar-background"></div>
+<section id="start">
+  <h2>start</h2>
+  <div class="tiles">
+    <div class="tile big c1"><div class="glyph">&#9729;</div><div class="name">Weather</div><div class="text">Current, day, week and other places, from Open-Meteo</div></div>
+    <div class="tile c4"><div class="glyph">&#128222;</div><div class="name">Phone</div></div>
+    <div class="tile c3"><div class="glyph">&#9993;</div><div class="name">Messaging</div></div>
+    <div class="tile wide c7"><div class="glyph">&#128247;</div><div class="name">Photos</div><div class="text">New: pictures, favourites and albums</div></div>
+    <div class="tile c8"><div class="glyph">&#127760;</div><div class="name">Internet Explorer</div></div>
+    <div class="tile c5"><div class="glyph">&#127925;</div><div class="name">Music</div></div>
+    <div class="tile wide c2"><div class="glyph">&#128240;</div><div class="name">News</div><div class="text">Swipe the tile for the next story</div></div>
+    <div class="tile c10"><div class="glyph">&#128193;</div><div class="name">Files</div></div>
+    <div class="tile c11"><div class="glyph">&#9200;</div><div class="name">Alarms</div></div>
+  </div>
+  <h3>The wall of live tiles</h3>
+  <ul class="list">
+    <li>Hold a tile to enter edit mode and drag it in the same gesture. Every tile shows an unpin button and a resize chevron; tap the chevron to cycle sizes and watch the tile <b>grow smoothly</b> while its neighbours slide away.</li>
+    <li>Small, medium, wide, strips and tall blocks; mini tiles; live tiles for the clock, calendar, weather, air quality, news, your camera roll and your contacts' faces.</li>
+    <li>Notification counts and the latest line an app posted, right on its tile.</li>
+    <li>One accent for everything or a colour per tile, from twenty presets or a full-spectrum picker. 32 Lumia wallpapers, blur and a parallax drift.</li>
+    <li><b>Folders</b>: hold one tile over another. Make a folder <b>static</b> so it keeps the exact order you set; open and closed folders show the same order and each app's <b>real tile colour</b>.</li>
+    <li>Undo band for unpin, hide, remove-from-folder and moves. Turnstile animations with a speed slider.</li>
+  </ul>
+  <h3>Getting around</h3>
+  <ul class="list">
+    <li>Back, Start and search keys along the bottom; hold Start for the shell's own menu.</li>
+    <li>Swipe left for the app list with the letter jump grid. <b>Sort by name, date (newest first) or category</b>, and <b>add any app to a folder</b> from its menu.</li>
+    <li>The launcher's own apps are named <b>Metro Files, Metro Photos, Metro Settings</b>&hellip; so they are easy to spot.</li>
+    <li>Search finds apps, contacts, messages, settings pages and files, then hands anything else to the web.</li>
+    <li>Hidden apps can be locked behind a <b>password, fingerprint or face</b>.</li>
+    <li>The Action Center: toggles, sliders, media controls, drag to reorder; pull twice for every toggle.</li>
+  </ul>
+</section>
 
-            <!-- Taskbar Content -->
-            <div class="taskbar-content">
-                <!-- Start Button -->
-                <div id="start-button" class="start-button">
-                    <img src="src/img/start.png" alt="Start" />
-                </div>
+<section id="apps">
+  <h2>apps</h2>
+  <p class="dim">All written from scratch on the shell's own Metro controls.</p>
+  <ul class="list">
+    <li><b>Phone</b> &mdash; favourites, dialer, history and contacts in one panorama. Search names by the letters on the keys, speed dial, a missed-call badge, history filters, and an in-call screen when it is the default dialer.</li>
+    <li><b>People</b> &mdash; the phone's own contacts, cards and editor.</li>
+    <li><b>Messaging</b> &mdash; two columns of bubbles, readable on any accent; the full SMS app when set as default.</li>
+    <li><b>Photos</b><span class="new">NEW</span> &mdash; all, favourites, albums. Grid, list and large layouts, pinch to change columns, swipe across pictures to select many at once.</li>
+    <li><b>Files</b> &mdash; recents and browse, select mode, new folders, a clipboard that survives closing the app.</li>
+    <li><b>Music</b> &mdash; the Zune panorama, playlists, Android Auto.</li>
+    <li><b>Internet Explorer</b>, <b>Weather</b>, <b>News</b>, <b>Alarms</b>, <b>Notepad</b>, <b>Calculator</b>, <b>Minesweeper</b>, <b>Solitaire</b>.</li>
+  </ul>
+</section>
 
-                <!-- Empty Taskbar Space (for open windows) -->
-                <div id="taskbar-empty-space" class="taskbar-empty-space">
-                    <!-- Open window buttons will be added here -->
-                </div>
+<section id="keyboard">
+  <h2>keyboard</h2>
+  <ul class="list">
+    <li>A Windows Phone keyboard for every app on the phone, with 22+ layouts including <b>Azerbaijani</b> and <b>Russian</b> dictionaries.</li>
+    <li>Suggestions and autocorrect that learn from you; hold a suggestion to add it to the dictionary or forget it.</li>
+    <li>Dictation that never leaves the phone: <b>Whisper</b> (whisper.cpp) and Vosk.</li>
+    <li>Folded and unfolded sizes with drag resize, cursor joystick, clipboard history with pins, emoji, GIFs, a reorderable tools row and 30-step undo.</li>
+    <li>Remembers the language you used last in each app.</li>
+  </ul>
+</section>
 
-                <!-- System Tray Wrapper -->
-                <div id="system-tray-wrapper" class="system-tray-wrapper">
-                    <!-- System Tray -->
-                    <div id="system-tray" class="system-tray">
-                        <!-- Date Display -->
-                        <div id="date-container" class="date-container">
-                            <span id="date-day" class="date-day">26</span>
-                            <span id="date-ordinal" class="date-ordinal">th</span>
-                        </div>
+<section id="feel">
+  <h2>feel</h2>
+  <p>Every action has its own vibration, so you can tell what happened without looking.</p>
+  <div class="tiles">
+    <div class="tile c11"><div class="name">scroll</div><div class="text">light clicks, like a spinning wheel</div></div>
+    <div class="tile c8"><div class="name">page</div><div class="text">a firm pulse when a page lands</div></div>
+    <div class="tile c3"><div class="name">success</div><div class="text">pinned, added, saved, unlocked</div></div>
+    <div class="tile c2"><div class="name">failure</div><div class="text">wrong password, can't be done</div></div>
+    <div class="tile c12"><div class="name">remove</div><div class="text">a heavy thud for deletions</div></div>
+    <div class="tile c5"><div class="name">drag</div><div class="text">pick up, step, drop</div></div>
+  </div>
+  <p class="dim">Follows the phone's touch-feedback switch. Shell sounds stay quiet when the ringer is on silent or vibrate.</p>
+</section>
 
-                        <!-- Volume Icon -->
-                        <div id="volume-icon-wrapper" class="volume-icon-wrapper">
-                            <img id="volume-icon" src="src/img/sound.png" alt="Volume" />
-                        </div>
+<section id="changes">
+  <h2>what changed</h2>
+  <p>Compared to the original launcher (commit <code>f5a14c9</code>), this fork adds:</p>
+  <div class="changes">
+    <div class="card"><h3>Start &amp; folders</h3><ul>
+      <li>Tap-to-cycle sizes with a resize animation</li>
+      <li>Mini tiles, tappable folder squares, Start menu</li>
+      <li>Static folders, real colours, matching open/closed order, 3x3 preview</li>
+      <li>Undo band, full-spectrum colour picker</li>
+      <li>News tile swipe with a full flip</li>
+    </ul></div>
+    <div class="card"><h3>App list &amp; search</h3><ul>
+      <li>Sort by name, date or category</li>
+      <li>Add to folder from the list</li>
+      <li>"Metro" names for the built-in apps</li>
+      <li>Search contacts, messages, settings, files</li>
+      <li>Password / biometric lock for hidden apps</li>
+    </ul></div>
+    <div class="card"><h3>Apps</h3><ul>
+      <li>New Photos app with swipe selecting</li>
+      <li>Phone: dialer + contacts + history in one</li>
+      <li>Faster Files, readable Messaging</li>
+      <li>Command strips slide with their pages</li>
+    </ul></div>
+    <div class="card"><h3>Keyboard</h3><ul>
+      <li>Azerbaijani, Russian, Turkic casing</li>
+      <li>On-device Whisper dictation</li>
+      <li>Fold-aware sizes, clipboard pins, tools row</li>
+      <li>Undo, dictionary page, per-app language</li>
+    </ul></div>
+    <div class="card"><h3>Shell &amp; settings</h3><ul>
+      <li>Settings as pivots, with search</li>
+      <li>Action Center, screen recorder, task switcher</li>
+      <li>Backup / share settings or a Start style</li>
+      <li>Permissions page, animation speed</li>
+      <li>Haptics for every action</li>
+      <li>Overlays always clear the nav bar</li>
+    </ul></div>
+    <div class="card"><h3>Lighter &amp; faster</h3><ul>
+      <li>Release APK ~70 MB &rarr; ~44 MB (R8 + resource shrinking)</li>
+      <li>Unused libraries and ~370 lines of dead code removed</li>
+      <li>Cached SVG icons, paused tile tick in background</li>
+      <li>Fixed a keyboard crash on Android 10</li>
+    </ul></div>
+  </div>
+</section>
 
-                        <!-- Update Icon (hidden by default) -->
-                        <div id="update-icon" class="update-icon" style="display: none;">
-                            <div class="update-badge">!</div>
-                        </div>
+<section id="install">
+  <h2>install</h2>
+  <ul class="list">
+    <li>Grab the APK from <a href="https://github.com/yzqhrmn/windaphone/releases">releases</a>, or build it yourself.</li>
+    <li>Set it as the home app. Settings &rarr; permissions lists everything it can use and why.</li>
+    <li>Notification access is a "restricted setting" on side-loaded apps: install with <code>adb install -r</code>, or allow restricted settings from the app's info page.</li>
+  </ul>
+  <pre>./gradlew assembleDebug      # debug build
+./gradlew assembleRelease    # shrunk release build, sign with your own key</pre>
+</section>
 
-                        <!-- Clock -->
-                        <div id="clock-time" class="clock-time">01:23</div>
-                    </div>
-                </div>
-            </div>
-        </div>
+</main>
 
-        <!-- Start Menu Container -->
-        <div id="start-menu-container" class="start-menu-container">
-            <div id="start-menu" class="start-menu">
-                <!-- Start Menu Header -->
-                <div class="start-menu-header">
-                    <img class="profile-picture" src="src/img/user.png" alt="User" onerror="this.style.background='white'"/>
-                    <div class="profile-name">User</div>
-                </div>
+<footer class="wrap">
+  Windaphone is a fork of the Windows Phone launcher by Gorjan Jovanovski, licensed GPL-3.0.
+  Windows Phone, Metro and related assets belong to Microsoft; this is a nostalgia project with no affiliation.
+</footer>
 
-                <!-- Start Menu Body (Two Columns) -->
-                <div class="start-menu-body">
-                    <!-- Left Panel (Apps List) -->
-                    <div class="start-menu-left-panel">
-                        <div class="app-list-wrapper">
-                            <div id="apps-list" class="apps-list">
-                                <!-- Apps will be dynamically added here -->
-                            </div>
-                        </div>
+<script>
+  // Accent picker: recolour the page, as the phone's theme setting does.
+  const accents = ["#1ba1e2","#a4c400","#60a917","#008a00","#00aba9","#0050ef","#6a00ff","#aa00ff",
+                   "#f472d0","#d80073","#a20025","#e51400","#fa6800","#f0a30a","#e3c800","#825a2c",
+                   "#6d8764","#647687","#76608a","#87794e"];
+  const box = document.getElementById("accents");
+  // Storage can throw (file:// or sandboxed pages); the picker works without it.
+  const store = {
+    get() { try { return localStorage.getItem("accent"); } catch (e) { return null; } },
+    set(c) { try { localStorage.setItem("accent", c); } catch (e) {} }
+  };
+  const saved = store.get();
+  function pick(c) {
+    document.documentElement.style.setProperty("--accent", c);
+    box.querySelectorAll("button").forEach(b => b.classList.toggle("on", b.dataset.c === c));
+    store.set(c);
+  }
+  accents.forEach(c => {
+    const b = document.createElement("button");
+    b.style.background = c; b.dataset.c = c; b.title = c; b.setAttribute("aria-label", "accent " + c);
+    b.onclick = () => pick(c);
+    box.appendChild(b);
+  });
+  pick(saved && accents.includes(saved) ? saved : accents[0]);
 
-                        <div class="all-programs-divider"></div>
-
-                        <div id="all-programs" class="all-programs">
-                            <span class="all-programs-text">All Programs</span>
-                            <span class="all-programs-arrow">▶</span>
-                        </div>
-                    </div>
-
-                    <!-- Right Panel (System Items) -->
-                    <div class="start-menu-right-panel">
-                        <div class="start-menu-item" id="welcome-item">
-                            <span class="item-icon">🪟</span>
-                            <span class="item-text">Welcome</span>
-                        </div>
-
-                        <div class="start-menu-item" id="windows-update-item">
-                            <span class="item-icon">🔄</span>
-                            <span class="item-text">Windows Update</span>
-                        </div>
-
-                        <div class="start-menu-divider"></div>
-
-                        <div class="start-menu-item" id="settings-item">
-                            <span class="item-icon">⚙️</span>
-                            <span class="item-text">Control Panel</span>
-                        </div>
-
-                        <div class="search-box-wrapper">
-                            <input type="text" id="search-box" class="search-box" placeholder="Run ...">
-                        </div>
-                    </div>
-                </div>
-
-                <!-- Start Menu Footer -->
-                <div class="start-menu-footer">
-                    <div id="shutdown-button" class="shutdown-button">
-                        <span>Turn off computer</span>
-                    </div>
-                </div>
-            </div>
-        </div>
-
-        <!-- Context Menu -->
-        <div id="context-menu" class="context-menu" style="display: none;">
-            <div class="context-menu-item">Refresh</div>
-            <div class="context-menu-divider"></div>
-            <div class="context-menu-item">Properties</div>
-        </div>
-
-        <!-- Please Wait Indicator -->
-        <div id="please-wait" class="please-wait" style="display: none;">
-            <div class="spinner"></div>
-        </div>
-
-        <!-- Notification Bubble -->
-        <div id="notification-bubble" class="notification-bubble" style="display: none;">
-            <div id="close-notification-button" class="close-notification-button">×</div>
-            <div id="notification-title" class="notification-title">Notification title</div>
-            <div id="notification-text" class="notification-text">Notification text</div>
-        </div>
-
-        <!-- Cursor Effect -->
-        <div id="cursor-effect" class="cursor-effect" style="display: none;">
-            <img src="src/img/cursor.png" alt="Cursor" />
-        </div>
-
-        <!-- Safe to Turn Off Splash -->
-        <div id="safe-to-turn-off-splash" class="safe-to-turn-off-splash" style="display: none;">
-            <h1>It's now safe to turn off your computer.</h1>
-        </div>
-    </div>
-
-    <script src="src/js/main.js"></script>
+  // Pivot: highlight the section on screen.
+  const links = [...document.querySelectorAll("#pivot a")];
+  const io = new IntersectionObserver(es => es.forEach(e => {
+    if (!e.isIntersecting) return;
+    links.forEach(a => a.classList.toggle("on", a.getAttribute("href") === "#" + e.target.id));
+  }), { rootMargin: "-40% 0px -55% 0px" });
+  document.querySelectorAll("main section").forEach(s => io.observe(s));
+</script>
 </body>
 </html>
