@@ -217,14 +217,14 @@ class WP81Shell(
             bottomMargin = dp(WP81NavBar.HEIGHT_DP)
         })
 
-        addView(taskSwitcher, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply {
-            topMargin = dp(WP81StatusBar.HEIGHT_DP)
-        })
-        addView(voiceAsk, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
-
         // The switcher clears the keys too, unlike the real one - which filled a display
         // that had the three keys in hardware below it. Here they are drawn, and back is
         // how the switcher is left, so covering them would leave no way out of it.
+        addView(taskSwitcher, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply {
+            topMargin = dp(WP81StatusBar.HEIGHT_DP)
+            bottomMargin = dp(WP81NavBar.HEIGHT_DP)
+        })
+        addView(voiceAsk, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
         // The status strip, over everything below it - the pages, the keys, and the
         // backdrop a windowed program sits on. A status bar that a program could cover

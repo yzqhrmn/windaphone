@@ -52,6 +52,15 @@ class LockScreenAccessibilityService : AccessibilityService() {
             instance?.let { it.main.post { it.rebuildBar(); it.updateBar() } }
         }
 
+        /** Long enough for an app to finish drawing after it comes to the front. */
+        private const val SNAPSHOT_SETTLE_MS = 900L
+
+        /** How often a picture is retaken while an app stays in front. */
+        private const val SNAPSHOT_EVERY_MS = 4_000L
+
+        /** Kept small: a card is a third of the screen, and these live in memory. */
+        private const val SNAPSHOT_WIDTH = 420
+
         const val ACTION_TASKS = "rocks.gorjan.gokiwp.TASKS"
         const val ACTION_SEARCH = "rocks.gorjan.gokiwp.SEARCH"
         const val ACTION_VOICE_ASK = "rocks.gorjan.gokiwp.VOICE_ASK"
@@ -71,7 +80,66 @@ class LockScreenAccessibilityService : AccessibilityService() {
         rebuildBar()
     }
 
+    // ------------------------------------------------------------------ snapshots
+
+    private val snapshotTick = Runnable { takeSnapshot() }
+
+    /** Takes a picture of the app on screen after [delayMs], and every so often after that. */
+    private fun scheduleSnapshot(delayMs: Long) {
+        main.removeCallbacks(snapshotTick)
+        main.postDelayed(snapshotTick, delayMs)
+    }
+
+    /**
+     * Pictures the app in front for its card in the task switcher. See [AppSnapshots].
+     *
+     * Repeated while the same app stays in front, so the card shows roughly where it was
+     * left rather than where it was opened; never for this launcher, which has no card.
+     */
+    private fun takeSnapshot() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.R) return
+        val pkg = foreground ?: return
+        if (pkg == packageName) return
+        val power = getSystemService(android.os.PowerManager::class.java)
+        if (power?.isInteractive != true) return
+        try {
+            takeScreenshot(android.view.Display.DEFAULT_DISPLAY, mainExecutor,
+                object : TakeScreenshotCallback {
+                    override fun onSuccess(result: ScreenshotResult) {
+                        val buffer = result.hardwareBuffer
+                        try {
+                            // Still the same app: a switch while the picture was being taken
+                            // would file the new app's screen under the old one's name.
+                            if (foreground == pkg) {
+                                val hardware = android.graphics.Bitmap.wrapHardwareBuffer(buffer, result.colorSpace)
+                                if (hardware != null) {
+                                    val width = SNAPSHOT_WIDTH
+                                    val height = hardware.height * width / hardware.width
+                                    val small = android.graphics.Bitmap.createScaledBitmap(hardware, width, height, true)
+                                        .copy(android.graphics.Bitmap.Config.RGB_565, false)
+                                    hardware.recycle()
+                                    if (small != null) rocks.gorjan.gokixp.wp81.AppSnapshots.put(pkg, small)
+                                }
+                            }
+                        } catch (e: Exception) {
+                            Log.w("AccessibilityService", "Could not keep a snapshot", e)
+                        } finally {
+                            buffer.close()
+                        }
+                        if (foreground == pkg) scheduleSnapshot(SNAPSHOT_EVERY_MS)
+                    }
+
+                    override fun onFailure(errorCode: Int) {
+                        if (foreground == pkg) scheduleSnapshot(SNAPSHOT_EVERY_MS)
+                    }
+                })
+        } catch (e: Exception) {
+            // Not granted the capability - an older grant from before it was asked for.
+        }
+    }
+
     override fun onUnbind(intent: Intent?): Boolean {
+        main.removeCallbacks(snapshotTick)
         removeBar()
         instance = null
         Log.d("AccessibilityService", "LockScreenAccessibilityService disconnected")
@@ -97,6 +165,7 @@ class LockScreenAccessibilityService : AccessibilityService() {
                 }
                 foreground = pkg
                 AppHistory.noteForeground(this, pkg)
+                scheduleSnapshot(SNAPSHOT_SETTLE_MS)
                 tucked = false
                 updateBar()
             }
@@ -135,6 +204,7 @@ class LockScreenAccessibilityService : AccessibilityService() {
         if (top != null && top != foreground && !isKeyboardPackage(top) && top != "com.android.systemui") {
             foreground = top
             changed = true
+            scheduleSnapshot(SNAPSHOT_SETTLE_MS)
         }
         if (changed) updateBar()
     }

@@ -126,5 +126,6 @@ object AppHistory {
             // Nothing to do about an app that will not go.
         }
         remove(context, pkg)
+        AppSnapshots.remove(pkg)
     }
 }

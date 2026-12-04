@@ -7824,20 +7824,6 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         }
     }
 
-    /** The commands that used to be the Start hold's own menu, now under the task list. */
-    private fun wp81ShellCommands(): List<rocks.gorjan.gokixp.wp81.WP81TaskSwitcher.Command> =
-        listOfNotNull(
-            rocks.gorjan.gokixp.wp81.WP81TaskSwitcher.Command("settings") { openWP81Settings() },
-            rocks.gorjan.gokixp.wp81.WP81TaskSwitcher.Command("hidden tiles") {
-                showWP81HiddenTiles()
-            }.takeIf { wp81RestorableTiles().isNotEmpty() },
-            rocks.gorjan.gokixp.wp81.WP81TaskSwitcher.Command("refresh app list") {
-                refreshWP81AppList()
-                showNotification("App list", "Looking for new apps")
-            },
-            rocks.gorjan.gokixp.wp81.WP81TaskSwitcher.Command("about") { showWelcomeDialogWP81() },
-        )
-
     private fun showWP81TaskSwitcher() {
         val shell = wp81Shell ?: return
         val history = rocks.gorjan.gokixp.wp81.AppHistory
@@ -7855,12 +7841,12 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                 null -> null
             }
             rocks.gorjan.gokixp.wp81.WP81TaskSwitcher.Task(pkg, label, drawable,
-                glyph is rocks.gorjan.gokixp.wp81.MonochromeIconProvider.Glyph.Monochrome)
+                glyph is rocks.gorjan.gokixp.wp81.MonochromeIconProvider.Glyph.Monochrome,
+                rocks.gorjan.gokixp.wp81.AppSnapshots.get(pkg))
         }
         shell.taskSwitcher.onOpen = { history.launch(this, it) }
         shell.taskSwitcher.onClose = { history.close(this, it) }
-        shell.taskSwitcher.onCloseAll = { tasks.forEach { t -> history.close(this, t.packageName) } }
-        shell.taskSwitcher.show(tasks, wp81ShellCommands())
+        shell.taskSwitcher.show(tasks)
     }
 
     /** Said once per launch of the launcher, not on every return to Start. */
