@@ -86,7 +86,7 @@
   <div class="eyebrow" style="color:var(--accent)">android launcher</div>
   <h1>windaphone</h1>
   <p class="lead">The Windows Phone 8.1 Start screen on a modern Android phone: live tiles, the app list, Metro apps written from scratch, and a full keyboard for the whole phone.</p>
-  <p class="dim">A fork of the launcher by Gorjan Jovanovski. Android 10 or newer.</p>
+  <p class="dim">A fork of <a href="https://github.com/jovanovski/windowsphonelauncher">Windows Phone Launcher</a> by <a href="https://github.com/jovanovski">Gorjan Jovanovski</a>, who built the original. Android 10 or newer.</p>
   <div class="accents" id="accents" aria-label="Try an accent colour"></div>
   <div class="buttons">
     <a class="btn primary" href="https://github.com/yzqhrmn/windaphone/releases">download</a>
@@ -96,7 +96,7 @@
 </header>
 
 <nav class="pivot wrap" id="pivot">
-  <a href="#start" class="on">start</a><a href="#apps">apps</a><a href="#keyboard">keyboard</a><a href="#feel">feel</a><a href="#changes">what changed</a><a href="#install">install</a>
+  <a href="#start" class="on">start</a><a href="#apps">apps</a><a href="#keyboard">keyboard</a><a href="#feel">feel</a><a href="#changes">what changed</a><a href="#install">install</a><a href="#credits">credits</a>
 </nav>
 
 <main class="wrap">
@@ -175,7 +175,7 @@
 
 <section id="changes">
   <h2>what changed</h2>
-  <p>Compared to the original launcher (commit <code>f5a14c9</code>), this fork adds:</p>
+  <p>Compared to the original launcher (<a href="https://github.com/jovanovski/windowsphonelauncher">jovanovski/windowsphonelauncher</a>, commit <code>f5a14c9</code>), this fork adds:</p>
   <div class="changes">
     <div class="card"><h3>Start &amp; folders</h3><ul>
       <li>Tap-to-cycle sizes with a resize animation</li>
@@ -233,6 +233,14 @@
 
 </main>
 
+<section id="credits" class="wrap">
+  <h2>credits</h2>
+  <ul class="list">
+    <li><b><a href="https://github.com/jovanovski">Gorjan Jovanovski</a></b> created the original launcher &mdash; the Start screen, live tiles, Metro apps and keyboard this fork is built on. Original repository: <a href="https://github.com/jovanovski/windowsphonelauncher">jovanovski/windowsphonelauncher</a>. Support him: <a href="https://www.buymeacoffee.com/jovanovski">buy him a coffee</a>.</li>
+    <li><a href="https://github.com/marin-m/SongRec">SongRec</a> (song recognition), <a href="https://alphacephei.com/vosk/">Vosk</a> and <a href="https://github.com/ggerganov/whisper.cpp">whisper.cpp</a> (dictation), <a href="https://open-meteo.com/">Open-Meteo</a> (weather).</li>
+  </ul>
+</section>
+
 <footer class="wrap">
   Windaphone is a fork of the Windows Phone launcher by Gorjan Jovanovski, licensed GPL-3.0.
   Windows Phone, Metro and related assets belong to Microsoft; this is a nostalgia project with no affiliation.
@@ -269,7 +277,7 @@
     if (!e.isIntersecting) return;
     links.forEach(a => a.classList.toggle("on", a.getAttribute("href") === "#" + e.target.id));
   }), { rootMargin: "-40% 0px -55% 0px" });
-  document.querySelectorAll("main section").forEach(s => io.observe(s));
+  document.querySelectorAll("section[id]").forEach(s => io.observe(s));
 </script>
 </body>
 </html>

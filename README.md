@@ -1,7 +1,8 @@
 # Windaphone - a Windows Phone 8.1 Launcher for Android
 
-> **This is a fork.** The launcher was created by Gorjan Jovanovski; this fork adds a
-> lot on top of it. See [What changed compared to the original](#what-changed-compared-to-the-original)
+> **This is a fork.** The launcher was created by [Gorjan Jovanovski](https://github.com/jovanovski)
+> in [jovanovski/windowsphonelauncher](https://github.com/jovanovski/windowsphonelauncher);
+> all credit for the original shell, apps and design goes to him. This fork adds a lot on top of it. See [What changed compared to the original](#what-changed-compared-to-the-original)
 > for everything new, and [the project page](landing_page/index.html) for a tour.
 
 Donate to the original author to keep the project alive: [!["Buy Me A Coffee"](https://www.buymeacoffee.com/assets/img/custom_images/orange_img.png)](https://www.buymeacoffee.com/jovanovski)
@@ -86,9 +87,17 @@ A full Windows Phone keyboard, and an input method for the whole phone rather th
 - The shell's own clicks, chimes and keypad tones stay quiet when the ringer is on silent or vibrate.
 - Overlays (context menus, the colour picker, input dialogs, edit strips) always sit above the navigation bar, even when it auto-hides.
 
+## Credits
+
+- **Gorjan Jovanovski** - created the Windows Phone launcher this fork is built on: the Start screen, live tiles, the Metro apps, the keyboard, and the [Windows Launcher](https://github.com/jovanovski/windowslauncher) it grew out of. Original repository: [jovanovski/windowsphonelauncher](https://github.com/jovanovski/windowsphonelauncher). If you enjoy this, [buy him a coffee](https://www.buymeacoffee.com/jovanovski).
+- [SongRec](https://github.com/marin-m/SongRec) by marin-m - the song recogniser Cortana's "name a song" is ported from.
+- [Vosk](https://alphacephei.com/vosk/) and [whisper.cpp](https://github.com/ggerganov/whisper.cpp) - on-device dictation.
+- [Open-Meteo](https://open-meteo.com/) - weather data.
+- Fonts, wallpapers, icons and word lists belong to their owners, most of them Microsoft; see [NOTICE](NOTICE).
+
 ## What changed compared to the original
 
-The original launcher by Gorjan Jovanovski is the base (commit `f5a14c9`). Everything below was added in this fork.
+The original launcher by Gorjan Jovanovski ([jovanovski/windowsphonelauncher](https://github.com/jovanovski/windowsphonelauncher), commit `f5a14c9`) is the base. Everything below was added in this fork.
 
 **Start screen and folders**
 - Tap-to-cycle tile sizes with a smooth resize animation; mini tiles; tappable folder squares; a Start menu on holding Start.
