@@ -217,13 +217,17 @@ class WP81Shell(
             bottomMargin = dp(WP81NavBar.HEIGHT_DP)
         })
 
-        // The switcher clears the keys too, unlike the real one - which filled a display
-        // that had the three keys in hardware below it. Here they are drawn, and back is
-        // how the switcher is left, so covering them would leave no way out of it.
+        // The switcher runs to the foot of the screen, so nothing of Start shows through a
+        // see-through key strip, and while it is up the keys are lifted over it: back is how
+        // it is left, so they have to stay where a thumb can reach them. Its cards keep clear
+        // of the keys by the strip's own height, whatever size the strip has been set to.
         addView(taskSwitcher, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT).apply {
             topMargin = dp(WP81StatusBar.HEIGHT_DP)
-            bottomMargin = dp(WP81NavBar.HEIGHT_DP)
         })
+        taskSwitcher.onShown = { shown ->
+            navBar.translationZ = if (shown) dp(8).toFloat() else 0f
+            taskSwitcher.setPadding(0, 0, 0, if (shown) navBar.height else 0)
+        }
         addView(voiceAsk, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
 
         // The status strip, over everything below it - the pages, the keys, and the

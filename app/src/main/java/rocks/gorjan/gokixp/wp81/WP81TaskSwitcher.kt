@@ -41,6 +41,9 @@ class WP81TaskSwitcher(context: Context, private var palette: WP81Palette) : Fra
     var onOpen: ((String) -> Unit)? = null
     var onClose: ((String) -> Unit)? = null
 
+    /** Told when the switcher comes up and goes away, so the shell can keep its keys on top. */
+    var onShown: ((Boolean) -> Unit)? = null
+
     private val row = LinearLayout(context).apply {
         orientation = LinearLayout.HORIZONTAL
         gravity = Gravity.CENTER_VERTICAL
@@ -91,6 +94,7 @@ class WP81TaskSwitcher(context: Context, private var palette: WP81Palette) : Fra
             cardW + gap, LinearLayout.LayoutParams.WRAP_CONTENT
         ))
         strip.scrollTo(0, 0)
+        onShown?.invoke(true)
         visibility = VISIBLE
         alpha = 0f
         scaleX = 1.08f
@@ -122,7 +126,7 @@ class WP81TaskSwitcher(context: Context, private var palette: WP81Palette) : Fra
     fun dismiss() {
         if (!isShowing()) return
         animate().alpha(0f).scaleX(1.08f).scaleY(1.08f).setDuration(140)
-            .withEndAction { visibility = GONE; scaleX = 1f; scaleY = 1f }.start()
+            .withEndAction { visibility = GONE; scaleX = 1f; scaleY = 1f; onShown?.invoke(false) }.start()
     }
 
     /** One app: its name over a picture of it. */
@@ -248,8 +252,8 @@ class WP81TaskSwitcher(context: Context, private var palette: WP81Palette) : Fra
 
     fun applyPalette(p: WP81Palette) {
         palette = p
-        // The phone dimmed what was behind rather than painting over it.
-        setBackgroundColor((p.background and 0x00FFFFFF) or (0xF0 shl 24))
+        // Solid: Start showing faintly through it read as tiles lying under the cards.
+        setBackgroundColor(p.background)
         empty.setTextColor(p.foregroundSubtle)
     }
 
