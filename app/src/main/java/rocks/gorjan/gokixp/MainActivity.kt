@@ -2159,7 +2159,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
     
     
 
-    private fun openAppInfo(packageName: String) {
+    internal fun openAppInfo(packageName: String) {
         try {
             val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                 data = Uri.fromParts("package", packageName, null)
@@ -7599,6 +7599,10 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             refreshWP81Battery()
         }
         shell.startScreen.onTileUnpin = { tile -> unpinOrHideWP81Tile(tile) }
+        shell.startScreen.onTileInfo = { tile ->
+            shell.startScreen.exitEditMode()
+            openAppInfo(tile.packageName)
+        }
         shell.startScreen.onDragBegan = { onWP81DragBegan() }
         shell.startScreen.onDragEnded = { onWP81DragEnded() }
         // The foot mark is Alarms' - it wears that app's icon and is about that app's
@@ -11154,7 +11158,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * particular is still playing, and each comes back by being launched again - which
      * restores it rather than starting it over.
      */
-    private fun minimiseWP81Windows(): Boolean {
+    internal fun minimiseWP81Windows(): Boolean {
         val onScreen = floatingWindowManager.getAllActiveWindows().filterNot { it.isMinimized() }
         onScreen.forEach { it.minimize() }
         return onScreen.isNotEmpty()

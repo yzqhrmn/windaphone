@@ -110,6 +110,10 @@ import kotlinx.coroutines.flow.collectLatest
  */
 internal fun MainActivity.openWP81Settings() {
     val shell = wp81Shell ?: return
+    // The page is part of the shell, and programs are drawn over the shell: opened with
+    // Phone or Messaging on screen it came up behind them and nothing seemed to happen.
+    // They are put away as holding Start puts them away - minimised, still running.
+    minimiseWP81Windows()
     shell.openSettings()
     shell.settingsPage.setDefaultBrowser(isDefaultBrowser())
     shell.settingsPage.setKeyboardEnabled(isOwnKeyboardEnabled())

@@ -673,6 +673,19 @@ class TileView(
      */
     private val unpinHandle = ImageView(context)
 
+    /**
+     * Bottom-left handle, on an app's tile only: the app's page in Android's settings -
+     * storage, permissions, notifications, force stop. Things about the app rather than
+     * its tile, which the phone keeps in one place and this shell has no business copying.
+     */
+    private val infoHandle = ImageView(context)
+
+    /** Tapping that handle. The host opens the page. */
+    var onInfoTap: (() -> Unit)? = null
+
+    /** Whether the left-hand handle is worn inside its corner. See [tuckStartHandles]. */
+    private var startHandlesTucked = false
+
     /** Whether the handles are worn inside the corners. See [tuckHandles]. */
     private var handlesTucked = false
 
@@ -1492,10 +1505,15 @@ class TileView(
         unpinHandle.setOnClickListener { onUnpinTap?.invoke() }
         TiltEffect.apply(unpinHandle)
 
+        infoHandle.setImageResource(R.drawable.wp81_handle_menu)
+        infoHandle.visibility = GONE
+        infoHandle.setOnClickListener { onInfoTap?.invoke() }
+        TiltEffect.apply(infoHandle)
+
         // White on the black disc, whatever the artwork was drawn in and whatever the page
         // behind it is doing. See wp81_handle_circle.
         val mark = android.content.res.ColorStateList.valueOf(android.graphics.Color.WHITE)
-        for (handle in listOf(resizeHandle, unpinHandle)) {
+        for (handle in listOf(resizeHandle, unpinHandle, infoHandle)) {
             handle.setBackgroundResource(R.drawable.wp81_handle_circle)
             handle.imageTintList = mark
             // No padding, and the disc does the trimming instead. These marks are drawn to
@@ -1522,6 +1540,10 @@ class TileView(
             marginEnd = overhang
             topMargin = overhang
         })
+        addView(infoHandle, LayoutParams(size, size, Gravity.BOTTOM or Gravity.START).apply {
+            marginStart = overhang
+            bottomMargin = overhang
+        })
 
         // The half that hangs off has to be drawn, and a FrameLayout clips its children to
         // its own bounds by default. The grid does the same and is turned off there too.
@@ -1545,6 +1567,9 @@ class TileView(
         )
         unpinHandle.isEnabled = offerable
         if (!offerable) unpinHandle.visibility = GONE
+        // Only an installed app has a page in Android's settings to open.
+        infoHandle.isEnabled = tile.kind == Tile.Kind.APP
+        infoHandle.visibility = if (isEditMode && infoHandle.isEnabled) VISIBLE else GONE
     }
 
     /**
@@ -4421,6 +4446,7 @@ class TileView(
         val vis = if (editing) VISIBLE else GONE
         resizeHandle.visibility = vis
         unpinHandle.visibility = if (editing && unpinHandle.isEnabled) VISIBLE else GONE
+        infoHandle.visibility = if (editing && infoHandle.isEnabled) VISIBLE else GONE
         // Nothing on a tile being arranged moves under the finger holding it.
         folderPreview?.setPaused(editing)
         peopleMosaic?.setPaused(editing)
@@ -4594,6 +4620,18 @@ class TileView(
         applyHandleTuck()
     }
 
+    /**
+     * The same for the left-hand handle on a tile in the first column, whose left edge is
+     * the screen's. See [tuckHandles].
+     */
+    fun tuckStartHandles(tucked: Boolean) {
+        if (startHandlesTucked == tucked) return
+        startHandlesTucked = tucked
+        val lp = infoHandle.layoutParams as? LayoutParams ?: return
+        lp.marginStart = if (tucked) 0 else -dp(HANDLE_DP) / 2
+        infoHandle.layoutParams = lp
+    }
+
     private fun applyHandleTuck() {
         val overhang = if (handlesTucked) 0 else -dp(HANDLE_DP) / 2
         for (handle in listOf(resizeHandle, unpinHandle)) {
@@ -4616,7 +4654,8 @@ class TileView(
      */
     fun handleHit(x: Float, y: Float): Boolean {
         if (!isEditMode) return false
-        return hitsHandle(resizeHandle, x, y) || hitsHandle(unpinHandle, x, y)
+        return hitsHandle(resizeHandle, x, y) || hitsHandle(unpinHandle, x, y) ||
+            hitsHandle(infoHandle, x, y)
     }
 
     private fun hitsHandle(handle: View, x: Float, y: Float): Boolean =

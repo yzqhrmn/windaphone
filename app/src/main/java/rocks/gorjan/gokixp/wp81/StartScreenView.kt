@@ -710,6 +710,7 @@ class StartScreenView(
         // What "off Start" means differs between a pinned app, a built-in and a tile
         // inside a folder, and only the host knows which of those it is looking at.
         view.onUnpinTap = { onTileUnpin?.invoke(tile) }
+        view.onInfoTap = { onTileInfo?.invoke(tile) }
         // No tile passed with it: the mark means the same thing on whichever tile is
         // carrying it, and the host opens the one app that answers for it.
         view.onAlarmMarkTap = { onAlarmMarkTap?.invoke() }
@@ -718,6 +719,9 @@ class StartScreenView(
 
     /** The top-right handle on the selected tile was tapped. See TileView.onUnpinTap. */
     var onTileUnpin: ((Tile) -> Unit)? = null
+
+    /** The bottom-left handle on a selected app tile was tapped. See TileView.onInfoTap. */
+    var onTileInfo: ((Tile) -> Unit)? = null
 
     /** The alarm mark at the foot of a tile was tapped. See TileView.onAlarmMarkTap. */
     var onAlarmMarkTap: (() -> Unit)? = null

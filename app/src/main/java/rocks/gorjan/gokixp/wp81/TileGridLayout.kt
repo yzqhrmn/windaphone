@@ -610,6 +610,7 @@ class TileGridLayout @JvmOverloads constructor(
             // by the tile, because which column a tile is on is the grid's business and
             // it has just this moment decided it. See TileView.tuckHandles.
             (child as? TileView)?.tuckHandles(p.col + p.cols >= columns)
+            (child as? TileView)?.tuckStartHandles(p.col == 0)
             val w = if (p.quad >= 0) miniPx() else spanPx(p.cols)
             val h = if (p.quad >= 0) miniPx() else spanPx(p.rows)
             child.measure(

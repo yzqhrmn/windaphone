@@ -125,6 +125,16 @@ class WP81NavBar(
     /** Whether the search key is standing for a search on the screen. See [setSearchOffered]. */
     private var searchOffered = false
 
+    /**
+     * 0..255: how much of the ground shows. Below 255 what is behind shows through.
+     *
+     * Declared ahead of init, which paints the strip: a property further down is still 0
+     * while init runs, and the strip came out with no ground at all - unseen in the launcher,
+     * which repaints it later, but over other apps nothing does, and white keys on a white
+     * page were simply not there.
+     */
+    private var groundAlpha = GROUND_ALPHA
+
     init {
         orientation = HORIZONTAL
         gravity = Gravity.CENTER
@@ -379,9 +389,6 @@ class WP81NavBar(
      */
     @ColorInt
     fun groundColour(): Int = if (accented) palette.accent else palette.background
-
-    /** 0..255: how much of the ground shows. Below 255 what is behind shows through. */
-    private var groundAlpha = GROUND_ALPHA
 
     fun setGroundAlpha(alpha: Int) {
         groundAlpha = alpha

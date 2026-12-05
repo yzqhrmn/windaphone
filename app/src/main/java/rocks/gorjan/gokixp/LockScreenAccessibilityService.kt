@@ -267,7 +267,12 @@ class LockScreenAccessibilityService : AccessibilityService() {
                     Log.w("AccessibilityService", "Could not add the bar", e)
                 }
             }
+            // A slide still running would otherwise finish where it was headed, leaving the
+            // keys off screen while the window, thinking them up, kept taking taps.
+            nav.animate().cancel()
+            slidingTo = null
             nav.translationY = if (tucked) nav.height.toFloat() else 0f
+            setBarTouchable(!tucked)
         } else {
             removeBar(keep = true)
         }
@@ -288,16 +293,48 @@ class LockScreenAccessibilityService : AccessibilityService() {
 
     private val untuck = Runnable { tuck(false) }
 
+    /** Where the keys are sliding to, while they are. */
+    private var slidingTo: Float? = null
+
     /** Slides the bar away while the app scrolls down, and back after a pause or on scroll up. */
     private fun tuck(hide: Boolean) {
         val nav = bar ?: return
         if (!barAdded) return
         main.removeCallbacks(untuck)
         if (hide) main.postDelayed(untuck, 1800L)
-        if (tucked == hide) return
+        val target = if (hide) nav.height.toFloat() else 0f
+        // Judged by where the keys are, not only by the flag: the two have come apart before.
+        if (tucked == hide && (nav.translationY == target || slidingTo == target)) return
         tucked = hide
-        nav.animate().translationY(if (hide) nav.height.toFloat() else 0f)
-            .setDuration(if (hide) 200L else 160L).start()
+        setBarTouchable(!hide)
+        nav.animate().cancel()
+        slidingTo = target
+        nav.animate().translationY(target)
+            .setDuration(if (hide) 200L else 160L)
+            .withEndAction { slidingTo = null }
+            .start()
+    }
+
+    /**
+     * Lets touches through the bar's window while its keys are slid away.
+     *
+     * Sliding the keys down moves only what is drawn: the window stays where it was, a strip
+     * across the foot of the screen, and would go on taking every tap there - the app's own
+     * bottom row, its send button - while showing nothing.
+     */
+    private fun setBarTouchable(touchable: Boolean) {
+        val nav = bar ?: return
+        if (!barAdded) return
+        val lp = nav.layoutParams as? WindowManager.LayoutParams ?: return
+        val flag = WindowManager.LayoutParams.FLAG_NOT_TOUCHABLE
+        val want = if (touchable) lp.flags and flag.inv() else lp.flags or flag
+        if (want == lp.flags) return
+        lp.flags = want
+        try {
+            getSystemService(WindowManager::class.java)?.updateViewLayout(nav, lp)
+        } catch (e: Exception) {
+            Log.w("AccessibilityService", "Could not update the bar", e)
+        }
     }
 
     private fun closeForeground() {

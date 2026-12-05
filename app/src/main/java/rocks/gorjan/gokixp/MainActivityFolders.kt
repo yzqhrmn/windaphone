@@ -163,6 +163,10 @@ internal fun MainActivity.wireWP81FolderContents(shell: rocks.gorjan.gokixp.wp81
     // Inside a folder the same handle means "take it out of here", which for a folder
     // is a deletion rather than an unpinning - see removeSelectedFromWP81Folder.
     contents.onTileUnpin = { removeSelectedFromWP81Folder() }
+    contents.onTileInfo = { tile ->
+        contents.exitEditMode()
+        openAppInfo(tile.packageName)
+    }
     // Wired before the page is filled, so its tiles are built knowing it too.
     contents.countsEnabled = themeManager.getWP81TileCounts()
     contents.tileColorsHidden = themeManager.getWP81HideTileColors()
