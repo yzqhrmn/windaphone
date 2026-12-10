@@ -107,10 +107,15 @@ class WP81TaskSwitcher(context: Context, private var palette: WP81Palette) : Fra
         // forever. Android turns it off without asking - Samsung does on an app update -
         // so say so, and take the tap straight to the switch.
         val serviceOff = !rocks.gorjan.gokixp.LockScreenAccessibilityService.isServiceEnabled()
-        empty.text = if (serviceOff)
-            "the launcher's accessibility service is off, so no apps are being recorded. " +
-                "tap here to turn it back on."
-        else "no recent apps"
+        val stuck = serviceOff &&
+            rocks.gorjan.gokixp.LockScreenAccessibilityService.isSwitchedOn(context)
+        empty.text = when {
+            stuck -> "the launcher's accessibility service is switched on but android hasn't " +
+                "started it, so no apps are being recorded. tap here, turn it off and on again."
+            serviceOff -> "the launcher's accessibility service is off, so no apps are being " +
+                "recorded. tap here to turn it back on."
+            else -> "no recent apps"
+        }
         empty.setOnClickListener(if (!serviceOff) null else View.OnClickListener {
             try {
                 context.startActivity(

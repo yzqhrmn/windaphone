@@ -174,6 +174,7 @@ internal fun MainActivity.wireWP81FolderContents(shell: rocks.gorjan.gokixp.wp81
     contents.dimAmount = themeManager.getWP81DimAmount()
     contents.picturesHidden = themeManager.getWP81TilesWithoutPicture()
     contents.columns = themeManager.getWP81Columns()
+    contents.unfoldedColumns = themeManager.getWP81UnfoldedColumns()
     shell.folderPage.onBack = { shell.closeFolder() }
 }
 

@@ -240,10 +240,31 @@ internal object ClipboardStore {
     private fun prefs(context: Context) =
         context.getSharedPreferences(WP81KeyboardService.KEYBOARD_PREFS, Context.MODE_PRIVATE)
 
+    /**
+     * The history itself, in a file of its own.
+     *
+     * Kept apart from the settings so the backup rules can leave it out: Android's cloud
+     * backup and phone-to-phone transfer copy every preferences file unless told otherwise,
+     * and somebody's clipboard has no business on Google's servers. See backup_rules.xml.
+     * Older builds kept it beside the settings; it is moved across the first time it is read.
+     */
+    private fun historyPrefs(context: Context): android.content.SharedPreferences {
+        val own = context.getSharedPreferences(HISTORY_PREFS, Context.MODE_PRIVATE)
+        val settings = prefs(context)
+        settings.getString(KEY, null)?.let { old ->
+            own.edit().putString(KEY, old).apply()
+            settings.edit().remove(KEY).apply()
+        }
+        return own
+    }
+
+    /** The file [historyPrefs] keeps the clips in; named in the backup rules. */
+    private const val HISTORY_PREFS = "wp81_keyboard_clipboard"
+
     private fun load(context: Context) {
         if (loaded) return
         loaded = true
-        val stored = prefs(context).getString(KEY, null) ?: return
+        val stored = historyPrefs(context).getString(KEY, null) ?: return
         try {
             val array = JSONArray(stored)
             for (i in 0 until array.length()) {
@@ -267,7 +288,7 @@ internal object ClipboardStore {
             array.put(JSONObject().put("t", clip.text).put("a", clip.at).put("p", clip.pinned))
         }
         try {
-            prefs(context).edit().putString(KEY, array.toString()).apply()
+            historyPrefs(context).edit().putString(KEY, array.toString()).apply()
         } catch (e: Exception) {
             // Nothing to be done about a preferences file that will not write.
         }

@@ -754,7 +754,14 @@ class CallScreen(
         // The button wears whichever way out the sound is taking, and is filled whenever
         // that is not the earpiece - which is the one route that needs no announcing,
         // because it is the phone held to a head in the ordinary way.
-        speakerButton?.setIcon(routeIcon(CallCentre.route))
+        // The speaker, unless the call has gone to a headset: then the headset, lit, so a
+        // glance says where the sound is. Never the handset - on the earpiece the button
+        // showed a phone, which read as anything but the way to put a call on speaker.
+        val route = CallCentre.route
+        speakerButton?.setIcon(
+            if (route == android.telecom.CallAudioState.ROUTE_EARPIECE) SPEAKER_ICON
+            else routeIcon(route)
+        )
         speakerButton?.setOn(CallCentre.route != android.telecom.CallAudioState.ROUTE_EARPIECE)
         muteButton?.setOn(CallCentre.muted)
         holdButton?.setOn(line.stage == CallCentre.Stage.HOLDING)
@@ -836,7 +843,7 @@ class CallScreen(
         const val ICON_DIR = "custom_icons_8"
         const val CALL_ICON = "$ICON_DIR/appbar.phone.svg"
         const val HANGUP_ICON = "$ICON_DIR/appbar.phone.hangup.svg"
-        const val SPEAKER_ICON = "$ICON_DIR/appbar.speakerphone.svg"
+        const val SPEAKER_ICON = "$ICON_DIR/appbar.sound.3.svg"
 
         /** The other ways a call's sound can leave the phone. See routeIcon. */
         const val BLUETOOTH_ICON = "$ICON_DIR/appbar.hardware.headphones.bluetooth.svg"

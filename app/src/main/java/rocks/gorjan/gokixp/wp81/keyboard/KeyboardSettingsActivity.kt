@@ -841,6 +841,16 @@ class KeyboardSettingsActivity : Activity() {
             WP81Settings.WP81_KB_KEY_HEIGHT_MAX, themeManager.getWP81KbKeyHeightFor(unfolded)) {
             themeManager.setWP81KbKeyHeightFor(unfolded, it)
         }, wide())
+        // The strip under a raised keyboard. The lowest step is "auto": the system bar's height.
+        val strip = themeManager.getWP81KbStripHeight(unfolded)
+        column.addView(percentSlider("quick button strip height", STRIP_AUTO, 120,
+            if (strip == 0) STRIP_AUTO else strip.coerceAtLeast(STRIP_AUTO),
+            shown = { if (it <= STRIP_AUTO) "auto" else "$it dp" }) {
+            themeManager.setWP81KbStripHeight(unfolded, if (it <= STRIP_AUTO) 0 else it)
+        }, wide())
+        column.addView(detail(
+            "the strip under a raised keyboard. hold any of its buttons to choose what they do."
+        ), wide())
         // Somewhere to type right here, so the keyboard is up while the sliders move.
         column.addView(testBox(), wide())
         column.addView(TextView(this).apply {
@@ -861,8 +871,12 @@ class KeyboardSettingsActivity : Activity() {
     }
 
     /** A labelled slider over a range of percentages, in steps of five. */
-    private fun percentSlider(title: String, min: Int, max: Int, start: Int, onSet: (Int) -> Unit): View {
-        val value = detail("$start%")
+    private fun percentSlider(
+        title: String, min: Int, max: Int, start: Int,
+        shown: (Int) -> String = { "$it%" },
+        onSet: (Int) -> Unit
+    ): View {
+        val value = detail(shown(start))
         var applied = start
         val slider = MetroSlider(this).apply {
             applyPalette(palette)
@@ -871,7 +885,7 @@ class KeyboardSettingsActivity : Activity() {
                 val percent = ((min + f * (max - min)).toInt() / STEP_PERCENT * STEP_PERCENT).coerceIn(min, max)
                 if (percent != applied) {
                     applied = percent
-                    value.text = "$percent%"
+                    value.text = shown(percent)
                     onSet(percent)
                 }
             }
@@ -1364,6 +1378,9 @@ class KeyboardSettingsActivity : Activity() {
 
         /** The strength slider moves in fives, for the same reason the hold moves in steps. */
         const val STEP_PERCENT = 5
+
+        /** The strip slider's lowest step, which means the system bar's own height. */
+        const val STRIP_AUTO = 20
 
         /** How many dictionary words are drawn at once; search reaches the rest. */
         const val DICTIONARY_SHOWN = 200

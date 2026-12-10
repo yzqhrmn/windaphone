@@ -525,6 +525,42 @@ object Layouts {
         }
     }
 
+    /**
+     * [layout] with its space bar cut in two at the middle, for the split keyboard.
+     *
+     * One space bar stretched across the gap sits mostly in the right half, out of reach of
+     * the left thumb. Two keys, one either side of the gap, put a space under each thumb.
+     * Left alone when the space bar does not cross the middle by at least a key each side.
+     */
+    fun withSplitSpace(layout: KeyboardLayout): KeyboardLayout = splitSpaced.getOrPut(layout.id) {
+        val last = layout.rows.lastOrNull() ?: return@getOrPut layout
+        val half = layout.columns / 2f
+        var units = last.indentStart
+        val keys = ArrayList<Key>(last.keys.size + 1)
+        var cut = false
+        for (key in last.keys) {
+            val start = units
+            val end = units + key.span
+            units = end
+            if (!cut && key.action == Action.SPACE && half - start >= 1f && end - half >= 1f) {
+                keys += key.copy(span = half - start)
+                keys += key.copy(span = end - half)
+                cut = true
+            } else {
+                keys += key
+            }
+        }
+        if (!cut) return@getOrPut layout
+        layout.copy(
+            id = layout.id + SPLIT_SPACE_ID,
+            rows = layout.rows.dropLast(1) + last.copy(keys = keys)
+        )
+    }
+
+    private val splitSpaced = mutableMapOf<String, KeyboardLayout>()
+
+    private const val SPLIT_SPACE_ID = "+splitspace"
+
     /** One per language, made the first time it is asked for. See [withNumberRow]. */
     private val numbered = mutableMapOf<String, KeyboardLayout>()
 

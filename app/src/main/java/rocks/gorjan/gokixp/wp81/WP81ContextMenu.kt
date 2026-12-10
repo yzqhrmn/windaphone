@@ -30,7 +30,8 @@ class WP81ContextMenu(
     private var palette: WP81Palette
 ) : FrameLayout(context) {
 
-    data class Item(val label: String, val action: () -> Unit)
+    /** [on] marks the one already chosen, in a list that is a choice. */
+    data class Item(val label: String, val on: Boolean = false, val action: () -> Unit)
 
     private val scrim = View(context)
     private val panel = LinearLayout(context)
@@ -132,7 +133,7 @@ class WP81ContextMenu(
         text = item.label.lowercase()
         typeface = ResourcesCompat.getFont(context, R.font.segoeui_regular)
         textSize = 17f
-        setTextColor(palette.foreground)
+        setTextColor(if (item.on) palette.accent else palette.foreground)
         setPadding(dp(18), dp(15), dp(18), dp(15))
         isClickable = true
         setOnClickListener {

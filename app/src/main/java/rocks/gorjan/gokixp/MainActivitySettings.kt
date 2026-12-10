@@ -325,6 +325,12 @@ internal fun MainActivity.wireWP81Settings(shell: rocks.gorjan.gokixp.wp81.WP81S
         // to be open - see WP81Shell.setStatusBarShown.
         applyWP81ActionCenter()
     }
+    shell.settingsPage.setUnfoldedColumns(themeManager.getWP81UnfoldedColumns())
+    shell.settingsPage.onUnfoldedColumnsPicked = { columns ->
+        themeManager.setWP81UnfoldedColumns(columns)
+        shell.startScreen.unfoldedColumns = columns
+        shell.folderPage.contents.unfoldedColumns = columns
+    }
     shell.settingsPage.onColumnsPicked = { columns ->
         themeManager.setWP81Columns(columns)
         shell.startScreen.columns = columns

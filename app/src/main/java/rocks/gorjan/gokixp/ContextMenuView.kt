@@ -64,23 +64,6 @@ class ContextMenuView @JvmOverloads constructor(
         onMenuHiddenListener?.invoke()
     }
 
-    fun setOnItemClickListener(listener: (ContextMenuItem) -> Unit) {
-        onItemClickListener = listener
-    }
-
-    fun setOnMenuHiddenListener(listener: () -> Unit) {
-        onMenuHiddenListener = listener
-    }
-
-    /**
-     * Kept for the one caller that still passes a flag. There is a single background now -
-     * the drawn Windows 98 3D border it used to build belongs to a theme that ships in the
-     * desktop launcher.
-     */
-    fun setThemeBackground(isWindows98: Boolean) {
-        updateBackground()
-    }
-
     /**
      * The face the menu is set in.
      *

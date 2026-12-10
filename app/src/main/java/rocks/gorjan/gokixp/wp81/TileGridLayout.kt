@@ -246,8 +246,6 @@ class TileGridLayout @JvmOverloads constructor(
         )
     }
 
-    fun placementAt(index: Int): Placement? = placements.getOrNull(index)
-
     // ---------------------------------------------------------------- handle overhang
 
     /**

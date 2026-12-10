@@ -108,12 +108,6 @@ class CortanaRingView(
         if (isVisible) invalidate()
     }
 
-    fun applyAccent(@ColorInt colour: Int) {
-        accent = colour
-        rebuildGlow()
-        invalidate()
-    }
-
     /**
      * A question just left: she tumbles now rather than waiting her turn.
      *
@@ -336,21 +330,3 @@ class CortanaRingView(
 @ColorInt
 internal fun withAlpha(@ColorInt colour: Int, alpha: Int): Int =
     Color.argb(alpha, Color.red(colour), Color.green(colour), Color.blue(colour))
-
-/**
- * [colour] pulled [amount] of the way towards white.
- *
- * Towards white rather than up in value, because the accents this has to work with include
- * ones that are already at full brightness - a yellow cannot be made any more yellow.
- */
-@ColorInt
-internal fun brighten(@ColorInt colour: Int, amount: Float): Int {
-    val f = amount.coerceIn(0f, 1f)
-    fun lift(channel: Int) = (channel + (255 - channel) * f).toInt().coerceIn(0, 255)
-    return Color.argb(
-        Color.alpha(colour),
-        lift(Color.red(colour)),
-        lift(Color.green(colour)),
-        lift(Color.blue(colour))
-    )
-}

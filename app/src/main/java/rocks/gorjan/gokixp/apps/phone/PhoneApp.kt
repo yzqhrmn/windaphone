@@ -1516,7 +1516,19 @@ class PhoneApp(
         // colours in this shell that are not the user's choice are not the user's choice.
         foot.addView(footKey(CALL_ICON, CALL_GREEN, android.graphics.Color.WHITE) {
             val number = typed.text.toString()
-            if (number.isNotEmpty()) place(number)
+            if (number.isNotEmpty()) {
+                place(number)
+            } else {
+                // Pressed with nothing typed: the number last rung goes in, and a second
+                // press rings it - the way a phone's call key has always worked, and a
+                // look at what is about to be dialled before it is.
+                history.filter { it.direction == PhoneHistory.Direction.OUTGOING }
+                    .maxByOrNull { it.at }
+                    ?.let { last ->
+                        typed.setText(last.number)
+                        typed.setSelection(typed.text.length)
+                    }
+            }
         }, keyCell(dp(FOOT_DP)))
         val back = footKey(BACKSPACE_ICON, keyFill()) { erase(typed) }
         back.setOnLongClickListener {
@@ -1815,7 +1827,6 @@ class PhoneApp(
         /** Spelled here as every class in this shell spells it, beside the marks it names. */
         const val ICON_DIR = "custom_icons_8"
         const val KEYPAD_ICON = "$ICON_DIR/appbar.dial.svg"
-        const val CONTACTS_ICON = "$ICON_DIR/appbar.book.contact.svg"
         const val SEARCH_ICON = "$ICON_DIR/appbar.magnify.svg"
 
         const val PREFS = "taskbar_widget_prefs"
@@ -1862,9 +1873,6 @@ class PhoneApp(
         const val KEY_FAVOURITE_ORDER = "wp81_people_favourite_order"
 
         const val KEYPAD_MARGIN_DP = 16
-
-        /** The pad's right inset, matching the left the panorama gives every section. */
-        const val KEYPAD_RIGHT_DP = 22
 
         /** The pad's air at either edge of the screen: as little as the keys' own gap. */
         const val KEYPAD_EDGE_DP = 2

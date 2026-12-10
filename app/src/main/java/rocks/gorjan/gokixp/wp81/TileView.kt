@@ -1323,8 +1323,6 @@ class TileView(
         applyNotificationState()
     }
 
-    fun hasMedia(): Boolean = media != null
-
     /**
      * The line under the title: who it is by, and how far in it is.
      *
@@ -2052,19 +2050,6 @@ class TileView(
             frontFace.addView(face, LayoutParams(
                 LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
         }
-
-    fun setGlyphResource(res: Int) {
-        glyph.setImageResource(res)
-        glyph.imageTintList = android.content.res.ColorStateList.valueOf(palette.onAccent())
-        measureGlyph(glyph.drawable)
-    }
-
-    fun setGlyphDrawable(d: Drawable?, tint: Boolean) {
-        glyph.setImageDrawable(d)
-        glyph.imageTintList =
-            if (tint) android.content.res.ColorStateList.valueOf(palette.onAccent()) else null
-        measureGlyph(d)
-    }
 
     /**
      * Measures artwork that arrives without a measurement of its own.

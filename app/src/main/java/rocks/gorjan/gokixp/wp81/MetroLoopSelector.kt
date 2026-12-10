@@ -104,14 +104,6 @@ class MetroLoopSelector(
     /** The value in the middle, as an index into what was last handed to [setValues]. */
     fun selectedIndex(): Int = selected
 
-    /** Moves the column to [index] without the user having asked. Silent, like a seed. */
-    fun setSelectedIndex(index: Int) {
-        if (values.isEmpty()) return
-        selected = index.coerceIn(0, values.size - 1)
-        offset = selected * rowHeight
-        invalidate()
-    }
-
     fun applyPalette(p: WP81Palette) {
         palette = p
         invalidate()

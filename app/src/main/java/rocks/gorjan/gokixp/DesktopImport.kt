@@ -21,9 +21,6 @@ object DesktopImport {
 
     private const val TAG = "DesktopImport"
 
-    /** The launcher Windows Phone used to be a theme in. */
-    const val DESKTOP_PACKAGE = "rocks.gorjan.gokixp"
-
     private const val AUTHORITY = "rocks.gorjan.gokixp.migration"
     private const val COLUMN_PATH = "path"
 

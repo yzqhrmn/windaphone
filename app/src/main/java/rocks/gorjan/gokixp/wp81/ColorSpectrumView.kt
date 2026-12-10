@@ -58,7 +58,10 @@ class ColorSpectrumView(context: Context) : View(context) {
 
     override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
         val w = MeasureSpec.getSize(widthMeasureSpec)
-        val squareHeight = (w * 0.62f)
+        // A share of the width on a phone; on a wide screen that share is most of the
+        // screen's height and pushed the hue bar and "use this color" off the bottom, so
+        // it stops at a third of the screen's height.
+        val squareHeight = minOf(w * 0.62f, resources.displayMetrics.heightPixels * 0.3f)
         setMeasuredDimension(w, (squareHeight + gap + hueHeight).toInt())
     }
 

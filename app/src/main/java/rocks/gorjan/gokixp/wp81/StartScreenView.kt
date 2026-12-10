@@ -791,6 +791,17 @@ class StartScreenView(
      */
     var metricBasisOverride: Int? = null
 
+    /**
+     * Columns across a large screen - a foldable unfolded - as chosen in Settings > tiles,
+     * or 0 to work them out from [columns] and the width as on any other screen.
+     */
+    var unfoldedColumns: Int = 0
+        set(value) {
+            if (field == value) return
+            field = value
+            if (applyColumns()) post { commit() }
+        }
+
     private fun applyColumns(): Boolean {
         // The phone's shorter side, whichever way it is being held: that is the width the
         // wall was designed across, and what a tile's size is worked out from.
@@ -804,7 +815,10 @@ class StartScreenView(
             )
         grid.metricBasis = basis
         bandGrid?.metricBasis = basis
-        val across = if (autoColumns) {
+        val large = resources.configuration.smallestScreenWidthDp >= LARGE_SCREEN_DP
+        val across = if (large && unfoldedColumns > 0 && metricBasisOverride == null) {
+            unfoldedColumns
+        } else if (autoColumns) {
             TileGridLayout.columnsFor(width, basis, columns, metrics.density)
         } else columns
         if (grid.columns == across) return false
@@ -1621,19 +1635,6 @@ class StartScreenView(
                 commit()
             }.start()
         return true
-    }
-
-    fun resizeTile(tile: Tile) {
-        tile.size = tile.size.next()
-        Haptics.tick(this)
-        forEachTileView {
-            if (it.tile.id == tile.id) {
-                val v = it
-                resizeAnimated(v, gridOf(v)) { v.applySize() }
-            }
-        }
-        grid.requestLayout()
-        commit()
     }
 
     /**
@@ -3441,19 +3442,6 @@ class StartScreenView(
         gone?.let { postDelayed(it, maxEnd) }
     }
 
-    /** Restores tiles after a [playTurnstileOut], e.g. on returning to Start. */
-    fun resetTurnstile() {
-        isTurnedOut = false
-        for (i in 0 until grid.childCount) {
-            val child = grid.getChildAt(i)
-            child.animate().cancel()
-            child.rotationY = 0f
-            child.translationX = 0f
-            child.translationY = 0f
-            child.alpha = 1f
-        }
-    }
-
     /** Hands each tile its current notifications. */
     fun setNotifications(lookup: (Tile) -> List<TileView.Line>) {
         forEachTileView { it.setNotifications(lookup(it.tile)) }
@@ -3587,6 +3575,9 @@ class StartScreenView(
 
         /** Widest screen, in dp, that tiles are sized across; wider screens get more columns. */
         private const val MAX_BASIS_DP = 360f
+
+        /** The narrower side, in dp, from which a screen counts as unfolded. */
+        private const val LARGE_SCREEN_DP = 600
         private const val DRAG_ELEVATION = 24f
         private const val DRAG_SCALE = 1.06f
         // The arrow under the wall: its disc, and the air kept round it.

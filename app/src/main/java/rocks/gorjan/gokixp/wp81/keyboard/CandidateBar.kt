@@ -101,6 +101,14 @@ class CandidateBar(
             invalidate()
         }
 
+    /** Tools drawn lit because what they switch is on, such as suggestions. */
+    var onTools: Set<String> = emptySet()
+        set(value) {
+            if (field == value) return
+            field = value
+            invalidate()
+        }
+
     /** The tools for the `>` row, in order, as id and icon asset. */
     fun setTools(tools: List<Pair<String, String>>) {
         // Asked on every showing of the keyboard; the row only changes when it is reordered.
@@ -823,7 +831,7 @@ class CandidateBar(
                 if (i == toolDrag) continue
                 val centre = side * (i + 1) + side / 2f
                 val id = toolIds[i]
-                drawGlyph(canvas, glyph, centre, pressed == TOOL_BASE - i || id == litTool || (id == VOICE_TOOL && listening))
+                drawGlyph(canvas, glyph, centre, pressed == TOOL_BASE - i || id == litTool || id in onTools || (id == VOICE_TOOL && listening))
                 if (id == VOICE_TOOL && preparing) drawSpinner(canvas, centre, side)
             }
             // The tool being moved rides under the finger, lit, over the row.

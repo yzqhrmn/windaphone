@@ -257,12 +257,7 @@ class NotificationListenerService : NotificationListenerService() {
             else -> getNotificationLines(packageName)
         }
 
-        /** Every package that currently has text worth showing on a tile. */
-        fun packagesWithText(): Set<String> = notificationText.keys.toSet()
-
         fun getInstance(): NotificationListenerService? = instance
-
-        fun getActiveNotificationPackages(): Set<String> = activeNotificationPackages.toSet()
 
         /**
          * The most recent notification small icon for [packageName], loaded as a
@@ -279,7 +274,6 @@ class NotificationListenerService : NotificationListenerService() {
             null
         }
 
-        fun hasNotification(packageName: String): Boolean = activeNotificationPackages.contains(packageName)
     }
     
     override fun onListenerConnected() {

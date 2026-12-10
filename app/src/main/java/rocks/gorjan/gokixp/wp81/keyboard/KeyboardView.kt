@@ -175,7 +175,11 @@ class KeyboardView(
     private fun reservedBelow(): Int {
         val reported = if (insetsKnown) bottomInset else navigationBarFrameHeight()
         return when {
-            raised -> maxOf(reported, navigationBarFrameHeight())
+            raised -> maxOf(
+                reported,
+                if (stripHeightDp > 0) (stripHeightDp * resources.displayMetrics.density).toInt()
+                else navigationBarFrameHeight()
+            )
             gestureNavigation() -> 0
             else -> reported
         }
@@ -212,8 +216,10 @@ class KeyboardView(
             if (keys.isEmpty()) requestLayout() else rebuild()
         }
 
-    private fun drawn(next: KeyboardLayout): KeyboardLayout =
-        if (numberRow) Layouts.withNumberRow(next) else next
+    private fun drawn(next: KeyboardLayout): KeyboardLayout {
+        val numbered = if (numberRow) Layouts.withNumberRow(next) else next
+        return if (shape == Shape.SPLIT) Layouts.withSplitSpace(numbered) else numbered
+    }
 
     /**
      * Whether [layout] is a page the letters' number row has to be made up on.
@@ -318,7 +324,17 @@ class KeyboardView(
 
     /** Full width, a narrower floating keyboard, or two halves with an empty middle. */
     var shape: Shape = Shape.FULL
-        set(value) { if (field != value) { field = value; reshaped() } }
+        set(value) {
+            if (field == value) return
+            val splitChanged = (field == Shape.SPLIT) != (value == Shape.SPLIT)
+            field = value
+            // Split gives the space bar a key in each half, which is a different row of keys.
+            if (splitChanged) {
+                layout = drawn(requested)
+                if (keys.isNotEmpty()) rebuild()
+            }
+            reshaped()
+        }
 
     /** Compact keyboard width, as a share of the screen. */
     var compactWidth: Float = 0.75f
@@ -387,45 +403,233 @@ class KeyboardView(
     var onStripVoice: (() -> Unit)? = null
     var onStripHide: (() -> Unit)? = null
 
+    /** A quick button was pressed; the id is what its slot holds. */
+    var onStripAction: ((String) -> Unit)? = null
+
+    /** The quick buttons were rearranged in edit mode: the seven slots, "" for empty. */
+    var onStripSlotsChanged: ((List<String>) -> Unit)? = null
+
+    /** Every id a quick button can hold, with its icon asset, in the order the picker shows. */
+    var stripChoices: Map<String, String> = emptyMap()
+        set(value) {
+            if (field == value) return
+            field = value
+            stripIconCache.clear()
+            refreshStrip()
+        }
+
     /**
-     * Globe on the left, microphone and hide on the right, in the strip a raised keyboard keeps
-     * under its keys. That strip was empty room; it is where the hand already is.
+     * What each quick button does, by id: [STRIP_LEFT] on the left, then [STRIP_RIGHT] on the
+     * right before hide, which is fixed. "" is an empty slot, blank until edit mode.
      */
-    private val stripButtons: List<android.widget.ImageView> = listOf(
-        "appbar.globe.svg" to { onStripGlobe?.invoke() },
-        "appbar.microphone.svg" to { onStripVoice?.invoke() },
-        "appbar.chevron.down.svg" to { onStripHide?.invoke() }
-    ).map { (asset, press) ->
+    var stripSlots: List<String> = List(STRIP_LEFT + STRIP_RIGHT) { "" }
+        set(value) {
+            val fixed = List(STRIP_LEFT + STRIP_RIGHT) { value.getOrNull(it).orEmpty() }
+            if (field == fixed) return
+            field = fixed
+            refreshStrip()
+        }
+
+    /** Quick buttons drawn in the accent, because what they switch is on. */
+    var stripLit: Set<String> = emptySet()
+        set(value) {
+            if (field == value) return
+            field = value
+            refreshStrip()
+        }
+
+    /** Height of the strip under a raised keyboard, in dp. 0: the system bar's own height. */
+    var stripHeightDp: Int = 0
+        set(value) {
+            if (field == value) return
+            field = value
+            requestLayout()
+        }
+
+    /** Edit mode: empty slots show `+`, any slot opens the picker, hide becomes done. */
+    private var stripEditing = false
+
+    /** Which slot the picker is choosing for, or -1 when the picker is closed. */
+    private var stripPicking = -1
+
+    private val stripIconCache = HashMap<String, android.graphics.drawable.Drawable?>()
+
+    private fun stripIcon(asset: String): android.graphics.drawable.Drawable? =
+        stripIconCache.getOrPut(asset) { SvgIcon.fromAsset(context, "$ICONS/$asset")?.mutate() }
+
+    private fun stripView(): android.widget.ImageView =
         android.widget.ImageView(context).apply {
-            setImageDrawable(SvgIcon.fromAsset(context, "$ICONS/$asset"))
             scaleType = android.widget.ImageView.ScaleType.FIT_CENTER
-            imageTintList = android.content.res.ColorStateList.valueOf(palette.foreground)
-            alpha = 0.8f
             isClickable = true
-            setOnClickListener {
-                KeyboardHaptics.key(this)
-                press()
+        }.also { addView(it) }
+
+    /** The seven slots, in slot order. */
+    private val stripSlotViews: List<android.widget.ImageView> =
+        List(STRIP_LEFT + STRIP_RIGHT) { slot ->
+            stripView().apply {
+                setOnClickListener { stripSlotTapped(slot) }
+                setOnLongClickListener {
+                    KeyboardHaptics.key(this)
+                    stripEditing = true
+                    stripPicking = -1
+                    refreshStrip()
+                    true
+                }
             }
         }
-    }.onEach { addView(it) }
+
+    /** Hide the keyboard; in edit mode, done; in the picker, back. Always the far right. */
+    private val stripHide: android.widget.ImageView = stripView().apply {
+        setImageDrawable(stripIcon("appbar.chevron.down.svg"))
+        imageTintList = android.content.res.ColorStateList.valueOf(palette.foreground)
+        alpha = 0.8f
+        setOnClickListener {
+            KeyboardHaptics.key(this)
+            when {
+                stripPicking >= 0 -> stripPicking = -1
+                stripEditing -> stripEditing = false
+                else -> { onStripHide?.invoke(); return@setOnClickListener }
+            }
+            refreshStrip()
+        }
+    }
+
+    /** The picker's choices, made when [stripChoices] is known: each choice, then clear. */
+    private val stripPickerViews = ArrayList<Pair<String, android.widget.ImageView>>()
+
+    /** Kept for the palette code, which tints every strip view. */
+    private val stripButtons: List<android.widget.ImageView>
+        get() = stripSlotViews + stripHide + stripPickerViews.map { it.second }
+
+    private fun stripSlotTapped(slot: Int) {
+        val view = stripSlotViews[slot]
+        if (stripEditing) {
+            KeyboardHaptics.key(view)
+            stripPicking = slot
+            refreshStrip()
+            return
+        }
+        val id = stripSlots[slot]
+        if (id.isEmpty()) return
+        KeyboardHaptics.key(view)
+        when (id) {
+            "globe" -> onStripGlobe?.invoke()
+            "voice" -> onStripVoice?.invoke()
+            else -> onStripAction?.invoke(id)
+        }
+    }
+
+    private fun stripPicked(id: String) {
+        val slot = stripPicking
+        if (slot < 0) return
+        // One place per action: picking one already in another slot moves it here.
+        val next = stripSlots.map { if (it == id && id.isNotEmpty()) "" else it }.toMutableList()
+        next[slot] = id
+        stripPicking = -1
+        stripSlots = next
+        onStripSlotsChanged?.invoke(stripSlots)
+        refreshStrip()
+    }
+
+    /** Puts the right icon, tint and visibility on every strip view for the mode it is in. */
+    private fun refreshStrip() {
+        val fg = android.content.res.ColorStateList.valueOf(palette.foreground)
+        val accent = android.content.res.ColorStateList.valueOf(palette.accent)
+        // The picker's views, built once the choices are known.
+        val wanted = stripChoices.keys.toList() + ""
+        if (stripPickerViews.map { it.first } != wanted) {
+            stripPickerViews.forEach { removeView(it.second) }
+            stripPickerViews.clear()
+            for (id in wanted) {
+                val v = stripView()
+                v.setOnClickListener { KeyboardHaptics.key(v); stripPicked(id) }
+                stripPickerViews += id to v
+            }
+        }
+        for ((id, v) in stripPickerViews) {
+            v.setImageDrawable(stripIcon(stripChoices[id] ?: "appbar.delete.svg"))
+            v.imageTintList = if (id.isNotEmpty() && id == stripSlots.getOrNull(stripPicking)) accent else fg
+            v.alpha = 0.9f
+        }
+        for ((slot, v) in stripSlotViews.withIndex()) {
+            val id = stripSlots[slot]
+            val asset = stripChoices[id]
+            v.setImageDrawable(
+                when {
+                    asset != null -> stripIcon(asset)
+                    stripEditing -> stripIcon("appbar.add.svg")
+                    else -> null
+                }
+            )
+            v.imageTintList = if (id in stripLit) accent else fg
+            v.alpha = if (stripEditing && asset == null) 0.45f else 0.8f
+            // Edit mode marks every slot, so it is plain which ones can be changed.
+            v.setBackgroundColor(
+                if (stripEditing && stripPicking < 0)
+                    androidx.core.graphics.ColorUtils.setAlphaComponent(palette.foreground, 0x1A)
+                else android.graphics.Color.TRANSPARENT
+            )
+        }
+        stripHide.setImageDrawable(
+            stripIcon(
+                when {
+                    stripPicking >= 0 -> "appbar.close.svg"
+                    stripEditing -> "appbar.check.svg"
+                    else -> "appbar.chevron.down.svg"
+                }
+            )
+        )
+        stripHide.imageTintList = if (stripEditing) accent else fg
+        stripHide.alpha = 0.8f
+        requestLayout()
+    }
+
+    /** How big a strip button is, for a strip [strip] pixels tall. */
+    private fun stripSide(strip: Int): Int {
+        val dp = resources.displayMetrics.density
+        return minOf(strip, (STRIP_MAX_SIDE_DP * dp).toInt()).coerceAtLeast(1)
+    }
 
     /** Lays the strip buttons into the bottom [strip] pixels, or hides them if there is no room. */
     private fun placeStripButtons(width: Int, height: Int, strip: Int) {
         val dp = resources.displayMetrics.density
         val show = raised && strip >= (24 * dp).toInt()
-        stripButtons.forEach { it.visibility = if (show) VISIBLE else GONE }
+        stripButtons.forEach { it.visibility = GONE }
         if (!show) return
-        val side = minOf(strip, (48 * dp).toInt())
-        val pad = (side * 0.22f).toInt()
-        val top = height - strip + (strip - side) / 2
+        val side = stripSide(strip)
         val edge = (12 * dp).toInt()
-        val (globe, mic, hide) = stripButtons
-        globe.setPadding(pad, pad, pad, pad)
-        mic.setPadding(pad, pad, pad, pad)
-        hide.setPadding(pad, pad, pad, pad)
-        globe.layout(edge, top, edge + side, top + side)
-        hide.layout(width - edge - side, top, width - edge, top + side)
-        mic.layout(width - edge - 2 * side, top, width - edge - side, top + side)
+        fun put(v: android.widget.ImageView, x: Int, size: Int = side) {
+            v.visibility = VISIBLE
+            val p = (size * 0.22f).toInt()
+            v.setPadding(p, p, p, p)
+            if (v.measuredWidth != size) {
+                val spec = MeasureSpec.makeMeasureSpec(size, MeasureSpec.EXACTLY)
+                v.measure(spec, spec)
+            }
+            val y = height - strip + (strip - size) / 2
+            v.layout(x, y, x + size, y + size)
+        }
+        put(stripHide, width - edge - side)
+        if (stripPicking >= 0) {
+            // The choices in a row along the strip, smaller if they would not fit.
+            val room = width - 2 * edge - side
+            val n = stripPickerViews.size
+            val each = minOf(side, room / n.coerceAtLeast(1))
+            for ((i, pair) in stripPickerViews.withIndex()) put(pair.second, edge + i * each, each)
+            return
+        }
+        for (i in 0 until STRIP_LEFT) put(stripSlotViews[i], edge + i * side)
+        for (j in 0 until STRIP_RIGHT) {
+            put(stripSlotViews[STRIP_LEFT + j], width - edge - side * (STRIP_RIGHT + 1 - j))
+        }
+    }
+
+    /** Leaves edit mode, for when the keyboard goes away with it still open. */
+    fun endStripEdit() {
+        if (!stripEditing && stripPicking < 0) return
+        stripEditing = false
+        stripPicking = -1
+        refreshStrip()
     }
 
     private fun detachArrows() {
@@ -939,9 +1143,7 @@ class KeyboardView(
         popup.applyPalette(p)
         preview.applyPalette(p)
         joystickView?.applyPalette(p)
-        stripButtons.forEach {
-            it.imageTintList = android.content.res.ColorStateList.valueOf(p.foreground)
-        }
+        refreshStrip()
         markGlyphs.clear()
         // Every grid, not just the one on screen: a hidden one is one tap from being shown
         // and would come back in the old colours.
@@ -1115,11 +1317,13 @@ class KeyboardView(
     }
 
     private fun applySpaceLabel() {
-        val view = keys.firstOrNull { it.key.action == Action.SPACE } ?: return
-        // A single space rather than an empty string when there is no name: the layouts spell
-        // the blank key that way, and [KeyView.faceLabel] reads that exact value as "blank".
-        view.key = view.key.copy(label = spaceLabel.ifEmpty { " " })
-        view.invalidate()
+        // Every space key: a split keyboard has one in each half.
+        for (view in keys.filter { it.key.action == Action.SPACE }) {
+            // A single space rather than an empty string when there is no name: the layouts
+            // spell the blank key that way, and [KeyView.faceLabel] reads that as "blank".
+            view.key = view.key.copy(label = spaceLabel.ifEmpty { " " })
+            view.invalidate()
+        }
     }
 
     /**
@@ -1304,10 +1508,7 @@ class KeyboardView(
         val arrowSide = MeasureSpec.makeMeasureSpec((keyW * 0.7f).toInt().coerceAtLeast(1), MeasureSpec.EXACTLY)
         leftArrow?.measure(arrowSide, arrowSide)
         rightArrow?.measure(arrowSide, arrowSide)
-        val stripSide = MeasureSpec.makeMeasureSpec(
-            minOf(reservedBelow(), (48 * resources.displayMetrics.density).toInt()).coerceAtLeast(1),
-            MeasureSpec.EXACTLY
-        )
+        val stripSide = MeasureSpec.makeMeasureSpec(stripSide(reservedBelow()), MeasureSpec.EXACTLY)
         stripButtons.forEach { it.measure(stripSide, stripSide) }
         joystickView?.let { dot ->
             dot.setMetrics(reference)
@@ -1497,6 +1698,13 @@ class KeyboardView(
         private const val GROUND_ALPHA = 0.102f
 
         private const val ICONS = "custom_icons_8"
+
+        /** Quick-button slots under a raised keyboard, left and right of hide. */
+        const val STRIP_LEFT = 3
+        const val STRIP_RIGHT = 4
+
+        /** The biggest a strip button gets, however tall the strip. */
+        private const val STRIP_MAX_SIDE_DP = 72
 
         /**
          * One key's width at a given keyboard width, shared so nothing has to copy it.

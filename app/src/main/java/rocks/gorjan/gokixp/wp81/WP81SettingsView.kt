@@ -157,6 +157,9 @@ class WP81SettingsView(
     /** Fired when the wall is set to a different number of columns. */
     var onColumnsPicked: ((Int) -> Unit)? = null
 
+    /** Fired when the unfolded screen is set to a different number of columns; 0 is auto. */
+    var onUnfoldedColumnsPicked: ((Int) -> Unit)? = null
+
     /** Fired when the switch for following links in Internet Explorer is toggled. */
     var onOpenLinksInIeChanged: ((Boolean) -> Unit)? = null
 
@@ -295,7 +298,17 @@ class WP81SettingsView(
     private val pivotTitles = mutableListOf<String>()
 
     private val accentGrid = LinearLayout(context)
-    private val backgroundRow = LinearLayout(context)
+
+    /** Every setting shown as one row with a dropdown. See [ChoiceRow]. */
+    private val choiceRows = mutableListOf<ChoiceRow<*>>()
+
+    /** The dropped-down answers. Over the whole page, so a tap off it closes it. */
+    private val dropdown by lazy {
+        WP81ContextMenu(context, palette).also {
+            addView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        }
+    }
+
     private val wallpaperStrip = LinearLayout(context)
 
     private val accentSwatches = mutableListOf<View>()
@@ -304,10 +317,8 @@ class WP81SettingsView(
     private val accentMoreLabel = TextView(context)
     private val accentChevron = ImageView(context)
     private var accentExpanded = false
-    private val themeRows = mutableListOf<Pair<View, Boolean>>()
-    private val columnRows = mutableListOf<Pair<View, Int>>()
     private var selectedColumns = 4
-    private val countRows = mutableListOf<Pair<View, Boolean>>()
+    private var selectedUnfoldedColumns = 0
     private var selectedCounts = true
     private val wallpaperTiles = mutableListOf<Pair<StripTile, String?>>()
 
@@ -374,7 +385,7 @@ class WP81SettingsView(
 
     fun setBackgroundMode(mode: String) {
         backgroundMode = mode
-        repaintNavOptions()
+        refreshChoices()
     }
 
     private val hideColorsRow =
@@ -616,54 +627,17 @@ class WP81SettingsView(
 
     private var selectedNavSize = WP81NavBar.Size.MEDIUM
     private var selectedNavThin = true
-    private val navOptionRows = mutableListOf<Pair<View, () -> Boolean>>()
-
-    /** One round-marker choice; [isOn] says whether it is the chosen one. */
-    private fun navOption(label: String, first: Boolean, isOn: () -> Boolean, pick: () -> Unit): View {
-        val row = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(if (first) dp(24) else dp(8), dp(12), dp(8), dp(12))
-            isClickable = true
-            setOnClickListener {
-                pick()
-                repaintNavOptions()
-                onNavBarStyleChanged?.invoke(selectedNavSize, selectedNavThin)
-            }
-            TiltEffect.apply(this)
-        }
-        val marker = View(context)
-        row.addView(marker, LinearLayout.LayoutParams(dp(20), dp(20)))
-        row.addView(TextView(context).apply {
-            text = label
-            textSize = 17f
-            typeface = ResourcesCompat.getFont(context, R.font.segoeui_regular)
-        }, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(14) })
-        row.tag = marker
-        navOptionRows.add(row to isOn)
-        return row
-    }
-
-    private fun repaintNavOptions() {
-        for ((row, isOn) in navOptionRows) {
-            (row.tag as View).background = markerDrawable(round = true, on = isOn())
-            ((row as LinearLayout).getChildAt(1) as TextView).setTextColor(palette.foreground)
-        }
-    }
 
     /** Seeds the size and style choices. */
     fun setNavBarStyle(size: WP81NavBar.Size, thin: Boolean) {
         selectedNavSize = size
         selectedNavThin = thin
-        repaintNavOptions()
+        refreshChoices()
     }
 
     /** Fired after any search setting changes, so the app list can rebuild its extras. */
     var onSearchSettingsChanged: (() -> Unit)? = null
 
-    private val engineRows = mutableListOf<Pair<View, WP81Search.Engine>>()
 
     private val customUrlRow = ActionRow("custom search address") { _ -> editCustomUrl() }
 
@@ -685,42 +659,9 @@ class WP81SettingsView(
         }
     }
 
-    private fun engineOption(engine: WP81Search.Engine): View {
-        val row = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(dp(24), dp(12), dp(8), dp(12))
-            isClickable = true
-            setOnClickListener {
-                WP81Search.setEngine(context, engine)
-                repaintEngineRows()
-                onSearchSettingsChanged?.invoke()
-                if (engine == WP81Search.Engine.CUSTOM &&
-                    WP81Search.customUrl(context).isBlank()
-                ) editCustomUrl()
-            }
-            TiltEffect.apply(this)
-        }
-        val marker = View(context)
-        row.addView(marker, LinearLayout.LayoutParams(dp(20), dp(20)))
-        row.addView(TextView(context).apply {
-            text = engine.label
-            textSize = 17f
-            typeface = ResourcesCompat.getFont(context, R.font.segoeui_regular)
-        }, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(14) })
-        row.tag = marker
-        engineRows.add(row to engine)
-        return row
-    }
-
     private fun repaintEngineRows() {
+        refreshChoices()
         val chosen = WP81Search.engine(context)
-        for ((row, engine) in engineRows) {
-            (row.tag as View).background = markerDrawable(round = true, on = engine == chosen)
-            ((row as LinearLayout).getChildAt(1) as TextView).setTextColor(palette.foreground)
-        }
         val url = WP81Search.customUrl(context)
         customUrlRow.setDetail(if (url.isBlank()) "not set - use %s where the words go" else url)
         customUrlRow.view.visibility =
@@ -1010,13 +951,11 @@ class WP81SettingsView(
         // Both are questions about what the phone looks like rather than about the wall,
         // which is what everything under "tiles" and "wallpaper" is.
         val theme = categoryColumn(Category.THEME)
-        theme.addView(sectionLabel("background"), wide())
-        // Two mutually exclusive choices of one word each: a column of them wasted a
-        // screenful of height on a decision that fits across one row.
-        backgroundRow.orientation = LinearLayout.HORIZONTAL
-        backgroundRow.addView(themeRow("Dark", true), share())
-        backgroundRow.addView(themeRow("Light", false), share())
-        theme.addView(backgroundRow, wide())
+        theme.addView(choice("background", { listOf("dark" to true, "light" to false) },
+            { selectedDark }) { dark ->
+            selectedDark = dark
+            onDarkPicked?.invoke(dark)
+        }.view, wide())
 
         // Whether there is a strip at all first, then what it looks like: the colour
         // switch belongs to the keys, so it reads as theirs when it sits under the switch
@@ -1029,24 +968,16 @@ class WP81SettingsView(
         extra(everywhereNavBarRow.view)
         extra(autoHideNavBarRow.view)
         extra(accentNavBarRow.view)
-        extra(sectionLabel("size"))
-        // Two to a row, like Dark / Light: four across had no room for their names.
-        val sizes = WP81NavBar.Size.entries
-        for (rowStart in sizes.indices step 2) {
-            val line = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-            for (i in rowStart until minOf(rowStart + 2, sizes.size)) {
-                val size = sizes[i]
-                line.addView(navOption(size.label, true, { selectedNavSize == size }) {
-                    selectedNavSize = size
-                }, share())
-            }
-            extra(line)
-        }
-        extra(sectionLabel("style"))
-        val navStyleRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        navStyleRow.addView(navOption("thin", true, { selectedNavThin }) { selectedNavThin = true }, share())
-        navStyleRow.addView(navOption("classic", true, { !selectedNavThin }) { selectedNavThin = false }, share())
-        extra(navStyleRow)
+        extra(choice("size", { WP81NavBar.Size.entries.map { it.label to it } },
+            { selectedNavSize }) { size ->
+            selectedNavSize = size
+            onNavBarStyleChanged?.invoke(selectedNavSize, selectedNavThin)
+        }.view)
+        extra(choice("icon style", { listOf("thin" to true, "classic" to false) },
+            { selectedNavThin }) { thin ->
+            selectedNavThin = thin
+            onNavBarStyleChanged?.invoke(selectedNavSize, selectedNavThin)
+        }.view)
         theme.addView(sectionLabel("android bars"), wide())
         theme.addView(hideSystemStatusRow.view, wide())
         theme.addView(hideSystemNavRow.view, wide())
@@ -1082,21 +1013,32 @@ class WP81SettingsView(
         // The word the answers share is said once, in the heading: at a share of the width
         // each there is no room to repeat "columns" beside every marker, and a row of one
         // word each would spend a screenful of height on one decision.
-        tiles.addView(sectionLabel("tile columns"), wide())
-        val columnsRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        for (count in COLUMN_CHOICES) columnsRow.addView(columnsOption(count), share())
-        tiles.addView(columnsRow, wide())
+        tiles.addView(sectionLabel("layout"), wide())
+        tiles.addView(choice("tile columns", { COLUMN_CHOICES.map { it.toString() to it } },
+            { selectedColumns }) { count ->
+            selectedColumns = count
+            onColumnsPicked?.invoke(count)
+        }.view, wide())
+
+        // The unfolded screen has its own count: the folded one scaled up to its width
+        // came out as tiles far bigger than a phone's. Auto is that, for anyone who liked it.
+        tiles.addView(choice("columns when unfolded",
+            { UNFOLDED_COLUMN_CHOICES.map { (if (it == 0) "auto" else it.toString()) to it } },
+            { selectedUnfoldedColumns }) { count ->
+            selectedUnfoldedColumns = count
+            onUnfoldedColumnsPicked?.invoke(count)
+        }.view, wide())
 
         // A pair rather than a switch. What a tile does with an unread notification is not
         // "numbers, or nothing": with the number off it still marks the tile, with a dot.
         // A checkbox called "notification numbers" left the other half of that unsaid, so
         // turning it off read as turning notifications off. Naming both answers says what
         // the wall will actually look like either way.
-        tiles.addView(sectionLabel("notifications"), wide())
-        val countsRow = LinearLayout(context).apply { orientation = LinearLayout.HORIZONTAL }
-        countsRow.addView(countsOption("numbers", true), share())
-        countsRow.addView(countsOption("dots", false), share())
-        tiles.addView(countsRow, wide())
+        tiles.addView(choice("notifications on tiles", { listOf("numbers" to true, "dots" to false) },
+            { selectedCounts }) { counts ->
+            selectedCounts = counts
+            onTileCountsChanged?.invoke(counts)
+        }.view, wide())
 
         // A folder with more apps than squares turns one over every few seconds. Off, it
         // shows the first ones in the order they were arranged inside it, and stays put.
@@ -1124,20 +1066,15 @@ class WP81SettingsView(
         val wallpaper = categoryColumn(Category.WALLPAPER)
         wallpaper.addView(sectionLabel("start background"), wide())
         // How the picture is shown: through the tiles, or fixed behind them.
-        val modeLabel = sectionLabel("show the picture")
-        wallpaper.addView(modeLabel, wide())
-        backgroundModeRows += modeLabel
-        for ((id, title) in listOf(
-            "tiles" to "through the tiles (windows phone 8.1)",
-            "behind" to "behind the tiles, fixed (windows 10 mobile)",
-        )) {
-            val opt = navOption(title, true, { backgroundMode == id }) {
-                backgroundMode = id
-                onBackgroundModeChanged?.invoke(id)
-            }
-            backgroundModeRows += opt
-            wallpaper.addView(opt, wide())
+        val modeRow = choice("show the picture", { listOf(
+            "through the tiles (windows phone 8.1)" to "tiles",
+            "behind the tiles, fixed (windows 10 mobile)" to "behind",
+        ) }, { backgroundMode }) { id ->
+            backgroundMode = id
+            onBackgroundModeChanged?.invoke(id)
         }
+        backgroundModeRows += modeRow.view
+        wallpaper.addView(modeRow.view, wide())
         // Says what the strip is, since it reads as a row of pictures and nothing more.
         wallpaper.addView(TextView(context).apply {
             text = "a picture shows through the tiles. swipe the strip for more; \"browse\" " +
@@ -1223,8 +1160,14 @@ class WP81SettingsView(
 
         // -------------------------------------------------------------- search
         val search = categoryColumn(Category.SEARCH)
-        search.addView(sectionLabel("search engine"), wide())
-        for (engine in WP81Search.Engine.entries) search.addView(engineOption(engine), wide())
+        search.addView(choice("search engine", { WP81Search.Engine.entries.map { it.label to it } },
+            { WP81Search.engine(context) }) { engine ->
+            WP81Search.setEngine(context, engine)
+            repaintEngineRows()
+            onSearchSettingsChanged?.invoke()
+            if (engine == WP81Search.Engine.CUSTOM && WP81Search.customUrl(context).isBlank())
+                editCustomUrl()
+        }.view, wide())
         search.addView(customUrlRow.view, wide())
         search.addView(sectionLabel("results"), wide())
         search.addView(webFirstRow.view, wide())
@@ -1365,9 +1308,39 @@ class WP81SettingsView(
         overScrollMode = OVER_SCROLL_NEVER
         isVerticalScrollBarEnabled = false
         detach(content)
-        addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        addView(NarrowColumn(content), LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
         setPadding(0, 0, 0, dp(BOTTOM_GAP_DP))
         clipToPadding = false
+    }
+
+    /**
+     * Holds a page's settings to a phone's width, against the left edge.
+     *
+     * On the unfolded screen a row ran the whole width: a label at one side, its switch a
+     * hand-span away at the other, and a colour field taller than the screen. The tab names
+     * above keep the full width - they are a strip to swipe along - and only what is under
+     * them is kept to the width it was laid out for.
+     */
+    private inner class NarrowColumn(content: View) : FrameLayout(context) {
+        init {
+            addView(content, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.WRAP_CONTENT))
+        }
+
+        override fun onMeasure(widthMeasureSpec: Int, heightMeasureSpec: Int) {
+            val full = MeasureSpec.getSize(widthMeasureSpec)
+            val cap = dp(MAX_PAGE_WIDTH_DP)
+            val child = getChildAt(0)
+            child.measure(
+                MeasureSpec.makeMeasureSpec(minOf(full, cap), MeasureSpec.EXACTLY),
+                MeasureSpec.makeMeasureSpec(0, MeasureSpec.UNSPECIFIED)
+            )
+            setMeasuredDimension(full, resolveSize(child.measuredHeight, heightMeasureSpec))
+        }
+
+        override fun onLayout(changed: Boolean, l: Int, t: Int, r: Int, b: Int) {
+            val child = getChildAt(0)
+            child.layout(0, 0, child.measuredWidth, child.measuredHeight)
+        }
     }
 
     // ------------------------------------------------------------ search
@@ -1754,120 +1727,69 @@ class WP81SettingsView(
 
     // ---------------------------------------------------------------- background
 
-    private fun themeRow(label: String, dark: Boolean): View {
-        val row = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            // Only the first of the pair carries the page's left margin; the second starts
-            // where the row's own half begins.
-            setPadding(if (dark) dp(24) else dp(8), dp(12), dp(8), dp(12))
-            isClickable = true
-            setOnClickListener {
-                selectedDark = dark
-                repaintThemeRows()
-                onDarkPicked?.invoke(dark)
-            }
-            TiltEffect.apply(this)
-        }
-        // One of a pair, so it is marked round. See [markerDrawable].
-        val marker = View(context)
-        row.addView(marker, LinearLayout.LayoutParams(dp(20), dp(20)))
-        val text = TextView(context).apply {
-            this.text = label
-            textSize = 17f
-            typeface = ResourcesCompat.getFont(context, R.font.segoeui_regular)
-        }
-        row.addView(text, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(14) })
-        row.tag = marker
-        themeRows.add(row to dark)
-        return row
-    }
-
-    /** One of the widths, marked the way Dark and Light are. */
-    private fun columnsOption(count: Int): View {
-        val first = count == COLUMN_CHOICES.first()
-        val row = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(if (first) dp(24) else dp(8), dp(12), dp(8), dp(12))
-            isClickable = true
-            setOnClickListener {
-                selectedColumns = count
-                repaintColumnRows()
-                onColumnsPicked?.invoke(count)
-            }
-            TiltEffect.apply(this)
-        }
-        val marker = View(context)
-        row.addView(marker, LinearLayout.LayoutParams(dp(20), dp(20)))
-        row.addView(TextView(context).apply {
-            text = count.toString()
-            textSize = 17f
-            typeface = ResourcesCompat.getFont(context, R.font.segoeui_regular)
-        }, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(14) })
-        row.tag = marker
-        columnRows.add(row to count)
-        return row
-    }
+    // ---------------------------------------------------------------- choices
 
     /**
-     * One of the two answers to what an unread tile shows, marked the way the widths are.
+     * A setting with several answers, as one row: its name, the answer in force under it,
+     * and the answers themselves only once it is tapped, dropped down from the row.
      *
-     * Round markers, because these two are a set: choosing one unchooses the other. See
-     * [markerDrawable].
+     * The answers used to be laid out side by side, every one with its marker, all the time.
+     * That spent a line or a screenful on each decision and turned a page of settings into
+     * a page of radio buttons.
      */
-    private fun countsOption(label: String, counts: Boolean): View {
-        val row = LinearLayout(context).apply {
-            orientation = LinearLayout.HORIZONTAL
-            gravity = Gravity.CENTER_VERTICAL
-            setPadding(if (counts) dp(24) else dp(8), dp(12), dp(8), dp(12))
-            isClickable = true
-            setOnClickListener {
-                selectedCounts = counts
-                repaintCountRows()
-                onTileCountsChanged?.invoke(counts)
-            }
-            TiltEffect.apply(this)
+    private inner class ChoiceRow<T>(
+        private val title: String,
+        private val options: () -> List<Pair<String, T>>,
+        private val current: () -> T,
+        private val pick: (T) -> Unit,
+    ) {
+        private val row = ActionRow(title) { v -> open(v) }
+        val view: View get() = row.view
+
+        private fun open(v: View) {
+            val now = current()
+            showDropdown(title, options().map { (label, value) ->
+                WP81ContextMenu.Item(label, on = value == now) {
+                    pick(value)
+                    refreshChoices()
+                }
+            }, anchorYOf(v))
         }
-        val marker = View(context)
-        row.addView(marker, LinearLayout.LayoutParams(dp(20), dp(20)))
-        row.addView(TextView(context).apply {
-            text = label
-            textSize = 17f
-            typeface = ResourcesCompat.getFont(context, R.font.segoeui_regular)
-        }, LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT).apply { marginStart = dp(14) })
-        row.tag = marker
-        countRows.add(row to counts)
-        return row
+
+        fun refresh() {
+            val now = current()
+            row.setDetail(options().firstOrNull { it.second == now }?.first ?: "")
+        }
+
+        fun repaint() = row.repaint()
     }
 
-    private fun repaintCountRows() {
-        for ((row, counts) in countRows) {
-            (row.tag as View).background =
-                markerDrawable(round = true, on = counts == selectedCounts)
-            ((row as LinearLayout).getChildAt(1) as TextView).setTextColor(palette.foreground)
-        }
+
+    private fun <T> choice(
+        title: String, options: () -> List<Pair<String, T>>, current: () -> T, pick: (T) -> Unit
+    ): ChoiceRow<T> = ChoiceRow(title, options, current, pick).also {
+        choiceRows += it
+        it.refresh()
     }
 
-    private fun repaintColumnRows() {
-        for ((row, count) in columnRows) {
-            (row.tag as View).background = markerDrawable(round = true, on = count == selectedColumns)
-            ((row as LinearLayout).getChildAt(1) as TextView).setTextColor(palette.foreground)
-        }
+    private fun refreshChoices() {
+        for (c in choiceRows) c.refresh()
+    }
+
+    private fun showDropdown(title: String, items: List<WP81ContextMenu.Item>, anchorY: Float) {
+        dropdown.bringToFront()
+        dropdown.show(title, items, anchorY)
+    }
+
+    /** Seeds the unfolded column choice. Called by the host when settings opens. */
+    fun setUnfoldedColumns(columns: Int) {
+        selectedUnfoldedColumns = columns
+        refreshChoices()
     }
 
     private fun repaintThemeRows() {
-        for ((row, dark) in themeRows) {
-            val marker = row.tag as View
-            marker.background = markerDrawable(round = true, on = dark == selectedDark)
-            ((row as LinearLayout).getChildAt(1) as TextView).setTextColor(palette.foreground)
-        }
+        refreshChoices()
+        for (c in choiceRows) c.repaint()
     }
 
     // ---------------------------------------------------------------- accent
@@ -2266,8 +2188,8 @@ class WP81SettingsView(
     fun setTileControls(counts: Boolean, columns: Int) {
         selectedCounts = counts
         selectedColumns = columns
-        repaintCountRows()
-        repaintColumnRows()
+        refreshChoices()
+        refreshChoices()
     }
 
     fun setBackgroundControls(
@@ -2490,6 +2412,7 @@ class WP81SettingsView(
     // ---------------------------------------------------------------- appearance
 
     fun applyPalette(p: WP81Palette) {
+        dropdown.applyPalette(p)
         palette = p
         selectedAccent = p.accent
         selectedDark = p.isDark
@@ -2540,8 +2463,8 @@ class WP81SettingsView(
         webFirstRow.repaint()
         aiEnabledRow.repaint()
         for (row in assistantRows.values) row.repaint()
-        if (engineRows.isNotEmpty()) repaintEngineRows()
-        repaintNavOptions()
+        repaintEngineRows()
+        refreshChoices()
         defaultBrowserRow.repaint()
         customAccentRow.repaint()
         keyboardRow.repaint()
@@ -2563,8 +2486,8 @@ class WP81SettingsView(
         loadStartStyleRow.repaint()
         shareStartStyleRow.repaint()
         shareBackupRow.repaint()
-        repaintCountRows()
-        repaintColumnRows()
+        refreshChoices()
+        refreshChoices()
         blurSlider.applyPalette(p)
         dimSlider.applyPalette(p)
         animationSpeedSlider.applyPalette(p)
@@ -2631,6 +2554,9 @@ class WP81SettingsView(
         /** How many settings a search lists at most. */
         private const val SEARCH_LIMIT = 40
 
+        /** The widest a page's settings run, a phone's width. See [NarrowColumn]. */
+        private const val MAX_PAGE_WIDTH_DP = 480
+
         /** How long the setting jumped to stays lit. */
         private const val FLASH_MS = 1200L
 
@@ -2680,6 +2606,9 @@ class WP81SettingsView(
          * page's left margin. See TileGridLayout.columns.
          */
         private val COLUMN_CHOICES = listOf(3, 4, 5, 6)
+
+        /** Across the unfolded screen; 0 is auto. */
+        private val UNFOLDED_COLUMN_CHOICES = listOf(0, 6, 7, 8, 10)
 
         /** How far a setting stands in from the heading above it. See indentSettingRows. */
         private const val SECTION_INSET_DP = 12

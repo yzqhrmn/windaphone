@@ -47,6 +47,33 @@ class LockScreenAccessibilityService : AccessibilityService() {
             return instance != null
         }
 
+        /**
+         * Whether the switch in Android's accessibility settings is on, running or not.
+         *
+         * The two differ after an update of this app: Samsung keeps the switch on but never
+         * starts the service again, and it sits "binding" until the switch is turned off and
+         * on. Telling the user it is off then sends them to a switch that already says on.
+         */
+        fun isSwitchedOn(context: android.content.Context): Boolean {
+            val enabled = android.provider.Settings.Secure.getString(
+                context.contentResolver,
+                android.provider.Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+            ) ?: return false
+            val me = android.content.ComponentName(context, LockScreenAccessibilityService::class.java)
+            return enabled.split(':').any {
+                android.content.ComponentName.unflattenFromString(it) == me
+            }
+        }
+
+        /** What to tell the user when the service is not running, and why. */
+        fun notRunningMessage(context: android.content.Context): String =
+            if (isSwitchedOn(context))
+                "WindaPhone's accessibility service is switched on, but Android has not " +
+                    "started it - Samsung leaves it like this after an update. Turn it off " +
+                    "and on again in accessibility settings."
+            else
+                "Android switched off WindaPhone's accessibility service."
+
         /** Re-reads the bar's settings (shown, size, style, colours). */
         fun refreshBar() {
             instance?.let { it.main.post { it.rebuildBar(); it.updateBar() } }

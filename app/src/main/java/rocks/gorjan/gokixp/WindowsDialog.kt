@@ -505,33 +505,6 @@ class WindowsDialog @JvmOverloads constructor(
         if (heightDp != null) { naturalHeightDp = heightDp; naturalHeightPercent = null }
     }
 
-    fun setWindowSizePercentage(widthPercent: Float? = null, heightPercent: Float? = null) {
-        val display = resources.displayMetrics
-        windowFrame.updateLayoutParams<FrameLayout.LayoutParams> {
-            if (widthPercent != null) {
-                width = (display.widthPixels * (widthPercent / 100f)).toInt()
-            }
-            if (heightPercent != null) {
-                height = (display.heightPixels * (heightPercent / 100f)).toInt()
-            }
-        }
-
-        // When setting explicit height, make content area expand to fill available space
-        if (heightPercent != null) {
-            windowBorder?.updateLayoutParams<LayoutParams> {
-                height = LayoutParams.MATCH_PARENT
-            }
-            contentArea.updateLayoutParams<FrameLayout.LayoutParams> {
-                height = FrameLayout.LayoutParams.MATCH_PARENT
-            }
-        }
-
-        // Record the sizing intent (screen percentage) so a rotation re-derives it for the new
-        // orientation instead of leaving the window stuck at the old orientation's pixel size.
-        if (widthPercent != null) { naturalWidthPercent = widthPercent; naturalWidthDp = null }
-        if (heightPercent != null) { naturalHeightPercent = heightPercent; naturalHeightDp = null }
-    }
-
     fun setContentView(layoutResId: Int) {
         contentArea.removeAllViews()
         LayoutInflater.from(context).inflate(layoutResId, contentArea, true)
@@ -540,8 +513,6 @@ class WindowsDialog @JvmOverloads constructor(
     }
 
     fun setOnCloseListener(listener: () -> Unit) { onCloseListener = listener }
-    fun setOnMinimizeListener(listener: () -> Unit) { onMinimizeListener = listener }
-    fun setOnMaximizeListener(listener: () -> Unit) { onMaximizeListener = listener }
 
     /**
      * Set minimum window dimensions for resizing (in dp)
@@ -790,12 +761,6 @@ class WindowsDialog @JvmOverloads constructor(
         post { if (!isMaximized) maximizeWindow() }
     }
 
-    fun setMinimizable(enabled: Boolean) {
-        canMinimize = enabled
-        // Show or hide maximize button based on enabled state
-        minimizeButton?.visibility = if (enabled) View.VISIBLE else View.GONE
-    }
-
     /**
      * Enable or disable saving/restoring window state (position and size).
      * Useful for windows that should have a fixed size per theme.
@@ -811,8 +776,6 @@ class WindowsDialog @JvmOverloads constructor(
         onCloseListener?.invoke()
     }
 
-    fun getContentArea(): LinearLayout = contentArea
-
     /**
      * Public method to close the window - used by both bordered and borderless windows
      */
@@ -820,95 +783,6 @@ class WindowsDialog @JvmOverloads constructor(
         hideContextMenu()
         windowManager?.removeWindow(this)
         onCloseListener?.invoke()
-    }
-
-    /**
-     * Move window by vertical offset (for keyboard adjustments)
-     * @param offsetY Vertical offset in pixels (negative to move up, 0 to reset to original position)
-     */
-    fun moveWindowVertical(offsetY: Int) {
-        if (!::windowFrame.isInitialized) return
-
-        // Store original position if not yet stored
-        if (offsetY != 0 && initialY == 0f) {
-            initialY = windowFrame.y
-        }
-
-        // Calculate new Y position
-        val newY = if (offsetY == 0) {
-            // Reset to original position
-            initialY
-        } else {
-            // Move by offset from original position
-            initialY + offsetY
-        }
-
-        // Ensure window stays within bounds
-        val overlayH = overlayRoot.height
-        val maxY = (overlayH - windowFrame.height).coerceAtLeast(0)
-        val finalY = newY.coerceIn(0f, maxY.toFloat())
-        windowFrame.y = finalY
-        currentWindowY = finalY
-    }
-
-    /**
-     * Shake the window (for nudge animation)
-     */
-    fun shakeWindow() {
-        if (!::windowFrame.isInitialized) return
-
-        // Use the tracked position instead of reading from windowFrame
-        val startX = currentWindowX
-        val startY = currentWindowY
-
-        // Debug: Log the starting position
-        android.util.Log.d("WindowsDialog", "Shake starting at x=$startX, y=$startY")
-
-        val shakeDistance = 10f // pixels to shake
-        val shakeDuration = 50L // duration of each shake step in ms
-        val shakeCount = 10 // number of shakes in 1 second (1000ms / 100ms per cycle)
-
-        val handler = Handler(Looper.getMainLooper())
-        var currentShake = 0
-
-        val shakeRunnable = object : Runnable {
-            override fun run() {
-                if (currentShake >= shakeCount * 2) {
-                    // Return to the position where shake started
-                    windowFrame.x = startX
-                    windowFrame.y = startY
-                    currentWindowX = startX
-                    currentWindowY = startY
-                    android.util.Log.d("WindowsDialog", "Shake ended, returned to x=$startX, y=$startY")
-                    return
-                }
-
-                // Alternate between offsets to create shake effect, relative to start position
-                when (currentShake % 4) {
-                    0 -> {
-                        windowFrame.x = startX + shakeDistance
-                        windowFrame.y = startY
-                    }
-                    1 -> {
-                        windowFrame.x = startX - shakeDistance
-                        windowFrame.y = startY
-                    }
-                    2 -> {
-                        windowFrame.x = startX
-                        windowFrame.y = startY + shakeDistance
-                    }
-                    3 -> {
-                        windowFrame.x = startX
-                        windowFrame.y = startY - shakeDistance
-                    }
-                }
-
-                currentShake++
-                handler.postDelayed(this, shakeDuration)
-            }
-        }
-
-        handler.post(shakeRunnable)
     }
 
     /**
@@ -1111,20 +985,6 @@ class WindowsDialog @JvmOverloads constructor(
         contextMenuView?.hideMenu()
     }
 
-    fun showContextMenu(menuItems: List<ContextMenuItem>, x: Float, y: Float) {
-        contextMenuView?.let { menu ->
-            // Calculate absolute screen position
-            val overlayLocation = IntArray(2)
-            overlayRoot.getLocationOnScreen(overlayLocation)
-
-            val screenX = overlayLocation[0] + x
-            val screenY = overlayLocation[1] + y
-
-            // Show menu at screen coordinates
-            menu.showMenu(menuItems, screenX, screenY)
-        }
-    }
-
     // ——— Minimize/Restore ———
 
     /**
@@ -1229,13 +1089,6 @@ class WindowsDialog @JvmOverloads constructor(
             // Save the restored state after centering is complete
             saveWindowState()
         }
-    }
-
-    /**
-     * Checks if this window is currently in focus (front-most window)
-     */
-    fun isInFocus(): Boolean {
-        return windowManager?.getFrontWindow() == this
     }
 
     /**

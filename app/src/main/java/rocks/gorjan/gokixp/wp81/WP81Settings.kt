@@ -393,10 +393,6 @@ class WP81Settings(private val context: Context) {
     fun getWP81Fullscreen(): Boolean =
         prefs.getBoolean(KEY_WP81_FULLSCREEN, false)
 
-    fun setWP81Fullscreen(enabled: Boolean) {
-        prefs.edit { putBoolean(KEY_WP81_FULLSCREEN, enabled) }
-    }
-
     /** Size of the shell's three bottom keys: small, medium or large. */
     fun getWP81NavBarSize(): WP81NavBar.Size =
         WP81NavBar.Size.of(prefs.getString(KEY_WP81_NAV_SIZE, null))
@@ -493,6 +489,16 @@ class WP81Settings(private val context: Context) {
 
     fun setWP81Columns(columns: Int) {
         prefs.edit { putInt(KEY_WP81_COLUMNS, columns) }
+    }
+
+    /**
+     * Columns across the unfolded screen, or 0 for worked out from the folded count and
+     * the screen's width - which is what it always was. See StartScreenView.unfoldedColumns.
+     */
+    fun getWP81UnfoldedColumns(): Int = prefs.getInt("wp81_unfolded_columns", 0)
+
+    fun setWP81UnfoldedColumns(columns: Int) {
+        prefs.edit { putInt("wp81_unfolded_columns", columns) }
     }
 
     /**
@@ -1028,6 +1034,36 @@ class WP81Settings(private val context: Context) {
     fun setWP81KeyboardTools(ids: List<String>) {
         keyboardPrefs.edit { putString(KEY_WP81_KB_TOOLS, ids.joinToString(",")) }
     }
+
+    /** Whether the bar offers suggestions at all. Off means no autocorrect either. */
+    fun getWP81KeyboardSuggestions(): Boolean =
+        keyboardPrefs.getBoolean("wp81_kb_suggestions", true)
+
+    fun setWP81KeyboardSuggestions(enabled: Boolean) {
+        keyboardPrefs.edit { putBoolean("wp81_kb_suggestions", enabled) }
+    }
+
+    /**
+     * What sits in the quick buttons under a raised keyboard: three on the left, four on the
+     * right (hide is always last and not a slot). Empty string is an empty slot.
+     */
+    fun getWP81KeyboardStripSlots(): List<String> {
+        val saved = keyboardPrefs.getString("wp81_kb_strip_slots", null)
+            ?: return listOf("globe", "", "", "", "", "", "voice")
+        val parts = saved.split(',')
+        return List(7) { parts.getOrNull(it)?.trim().orEmpty() }
+    }
+
+    fun setWP81KeyboardStripSlots(ids: List<String>) {
+        keyboardPrefs.edit { putString("wp81_kb_strip_slots", ids.joinToString(",")) }
+    }
+
+    /** Height of the strip under a raised keyboard, in dp. 0 means the system bar's height. */
+    fun getWP81KbStripHeight(unfolded: Boolean): Int =
+        keyboardPrefs.getSafeInt(kbKey(unfolded, "strip_height"), 0).coerceIn(0, 120)
+
+    fun setWP81KbStripHeight(unfolded: Boolean, dp: Int) =
+        keyboardPrefs.edit { putInt(kbKey(unfolded, "strip_height"), dp) }
 
     /** Whether the joystick sits by the bottom row's last key instead of its first. */
     fun getWP81KeyboardJoystickRight(): Boolean =

@@ -263,10 +263,15 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
      */
     private fun applySettings() {
         autocorrect = themeManager.getWP81KeyboardAutocorrect()
+        suggestionsOn = themeManager.getWP81KeyboardSuggestions()
+        host?.bar?.onTools = if (suggestionsOn) setOf(SUGGEST_TOOL) else emptySet()
+        keyboard?.stripLit = if (suggestionsOn) setOf(SUGGEST_TOOL) else emptySet()
         autoCapitalise = themeManager.getWP81KeyboardAutoCapitalise()
         offlineVoice = themeManager.getWP81KeyboardOfflineVoice()
         keyboard?.holdMillis = themeManager.getWP81KeyboardHoldMs().toLong()
-        keyboard?.shortBottomRow = themeManager.getWP81KeyboardShortBottomRow()
+        // Unfolded, the bottom row is always full height: the space bar there is thumbed from
+        // the sides of a wide screen and a three-quarter-height row was hard to hit.
+        keyboard?.shortBottomRow = themeManager.getWP81KeyboardShortBottomRow() && !isUnfolded()
         keyboard?.raised = themeManager.getWP81KeyboardRaised()
         keyboard?.numberRow = themeManager.getWP81KeyboardNumberRow()
         // Folded and unfolded screens each have their own shape and key height.
@@ -287,6 +292,11 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
             kb.onStripGlobe = { cycleLanguage(1) }
             kb.onStripVoice = { toggleVoice() }
             kb.onStripHide = { requestHideSelf(0) }
+            kb.onStripAction = { id -> runTool(id) }
+            kb.onStripSlotsChanged = { ids -> themeManager.setWP81KeyboardStripSlots(ids) }
+            kb.stripChoices = STRIP_ACTIONS
+            kb.stripSlots = themeManager.getWP81KeyboardStripSlots()
+            kb.stripHeightDp = themeManager.getWP81KbStripHeight(unfolded)
         }
         keyboard?.keyPreview = themeManager.getWP81KeyboardKeyPreview()
         keyboard?.joystick = themeManager.getWP81KeyboardJoystick()
@@ -320,6 +330,9 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
      * whether the keyboard acts on one without being told to.
      */
     private var autocorrect = false
+
+    /** Whether the bar offers words at all. Off: an empty bar, and nothing corrected. */
+    private var suggestionsOn = true
 
     /** Whether shift comes on by itself at the start of a sentence. Off unless asked for. */
     private var autoCapitalise = false
@@ -533,6 +546,7 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
         // A row left open would still be on screen the next time the keyboard is shown,
         // offering alternates for a key that is no longer being held.
         keyboard?.hideAlternates()
+        keyboard?.endStripEdit()
         cancelSlide()
         clipboardHistory?.dismiss()
         watchClipboard(false)
@@ -681,8 +695,20 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
             "emoji" -> showEmoji()
             "resize" -> startResize()
             "settings" -> showSettings()
+            SUGGEST_TOOL -> toggleSuggestions()
+            "globe" -> cycleLanguage(1)
             CandidateBar.VOICE_TOOL -> toggleVoice()
         }
+    }
+
+    /** The lightbulb: suggestions on or off, remembered. */
+    private fun toggleSuggestions() {
+        suggestionsOn = !suggestionsOn
+        themeManager.setWP81KeyboardSuggestions(suggestionsOn)
+        host?.bar?.onTools = if (suggestionsOn) setOf(SUGGEST_TOOL) else emptySet()
+        keyboard?.stripLit = if (suggestionsOn) setOf(SUGGEST_TOOL) else emptySet()
+        refreshCandidates()
+        say(if (suggestionsOn) "suggestions on" else "suggestions off")
     }
 
     private enum class EditKind { NONE, TYPE, DELETE }
@@ -1565,6 +1591,13 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
      */
     private fun refreshCandidates() {
         val bar = host?.bar ?: return
+        if (!suggestionsOn) {
+            // Nothing offered means nothing for a space to take, so no autocorrect either.
+            offer(emptyList())
+            offeredFor = ""
+            bar.setWords(emptyList(), emphasised = -1)
+            return
+        }
         val typed = composer.typed
         if (typed.isEmpty()) {
             // Nothing typed: offer what tends to follow the last word. The shipped table has
@@ -1866,7 +1899,13 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
             // that is "this is a word" - so it is learned, and stops being corrected from
             // then on. Better than remembering a grudge: it makes the keyboard right.
             composer.replaceWith(word)
-            finishWord(appending = " ")
+            // The literal tapped is a word from now on, firmly: added rather than merely
+            // seen once, so it is never corrected again.
+            if (index == 0 && !privateField) learned?.addWord(word)
+            // Not corrected: a tapped word is the user's choice, and finishing it with
+            // correction on used to replace the very word they had just tapped - `gmail`,
+            // tapped to keep it, still came out as `email`.
+            finishWord(appending = " ", correcting = false)
             phantomSpace = true
         } else {
             // A next-word prediction, with nothing being composed.
@@ -3291,8 +3330,18 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
             "emoji" to "appbar.smiley.happy.svg",
             "resize" to "appbar.arrow.expand.svg",
             "settings" to "appbar.settings.svg",
+            SUGGEST_TOOL to "appbar.lightbulb.svg",
             CandidateBar.VOICE_TOOL to "appbar.microphone.svg"
         )
+
+        /** The suggestions on/off tool. Lit while suggestions are on. */
+        const val SUGGEST_TOOL = "suggest"
+
+        /**
+         * What a quick button under the keys can be: the `>` row's tools plus the globe.
+         * Hide is not here - it has a place of its own at the far right.
+         */
+        val STRIP_ACTIONS: Map<String, String> = linkedMapOf("globe" to "appbar.globe.svg") + TOOLS
 
         /** Room past a correction, when looking for it behind the caret: its space or two. */
         const val UNDO_LOOK = 3
@@ -3332,7 +3381,6 @@ class WP81KeyboardService : InputMethodService(), KeyView.Listener {
          * Drive wholesale and this is a record of something done to *this* phone's settings.
          */
         const val KEYBOARD_PREFS = "wp81_keyboard"
-        const val KEY_SUBTYPES_ENABLED_FOR = "subtypes_enabled_for"
 
         /** How many the bar shows. See [CandidateBar]. */
         /**

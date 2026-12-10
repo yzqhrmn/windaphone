@@ -7876,11 +7876,12 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         // launcher that has just come up may be ahead of it.
         handler.postDelayed({
             if (isDestroyed || LockScreenAccessibilityService.isServiceEnabled()) return@postDelayed
+            val stuck = LockScreenAccessibilityService.isSwitchedOn(this)
             wp81Shell?.inputDialog?.confirm(
-                "accessibility is off",
-                "Android switched off WindaPhone's accessibility service. Until it is back on, " +
+                if (stuck) "accessibility is stuck" else "accessibility is off",
+                LockScreenAccessibilityService.notRunningMessage(this) + " Until it runs, " +
                     "the task switcher, double-tap to lock and the keys over other apps do not work.",
-                "turn on"
+                if (stuck) "open settings" else "turn on"
             ) {
                 try {
                     startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
@@ -9012,6 +9013,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         shell.startScreen.dimAmount = themeManager.getWP81DimAmount()
         shell.startScreen.picturesHidden = themeManager.getWP81TilesWithoutPicture()
         shell.startScreen.columns = themeManager.getWP81Columns()
+        shell.startScreen.unfoldedColumns = themeManager.getWP81UnfoldedColumns()
         buildWP81FolderPreviews()
         shell.startScreen.setTiles(
             buildWP81Tiles(),
@@ -10307,17 +10309,6 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         }
         shell.contextMenu.show("add tile", items, rawY)
     }
-
-    private fun showWP81HiddenTiles() {
-        val shell = wp81Shell ?: return
-        val hidden = wp81RestorableTiles()
-        if (hidden.isEmpty()) return
-        val items = hidden.map { id ->
-            rocks.gorjan.gokixp.wp81.WP81ContextMenu.Item(wp81BuiltInLabel(id)) { restoreWP81Tile(id) }
-        }
-        shell.contextMenu.show("hidden tiles", items, shell.height * 0.4f)
-    }
-
     /**
      * What is hidden and can still be put back.
      *

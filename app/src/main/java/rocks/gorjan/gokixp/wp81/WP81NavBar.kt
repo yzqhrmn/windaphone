@@ -390,11 +390,6 @@ class WP81NavBar(
     @ColorInt
     fun groundColour(): Int = if (accented) palette.accent else palette.background
 
-    fun setGroundAlpha(alpha: Int) {
-        groundAlpha = alpha
-        repaint()
-    }
-
     private fun repaint() {
         val ground = groundColour()
         setBackgroundColor((ground and 0x00FFFFFF) or (groundAlpha shl 24))
