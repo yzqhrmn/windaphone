@@ -654,7 +654,8 @@ class WP81TileHost(
             "system.news" to Tile.Kind.LIVE_NEWS,
             "system.photos" to Tile.Kind.LIVE_PHOTOS,
             "system.people" to Tile.Kind.LIVE_PEOPLE,
-            "system.battery" to Tile.Kind.LIVE_BATTERY
+            "system.battery" to Tile.Kind.LIVE_BATTERY,
+            "system.sysinfo" to Tile.Kind.LIVE_SYSINFO
         )
 
         /**

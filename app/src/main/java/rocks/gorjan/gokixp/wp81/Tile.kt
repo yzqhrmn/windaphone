@@ -215,6 +215,9 @@ data class Tile(
          */
         LIVE_BATTERY,
 
+        /** CPU, RAM, temperature and storage - the System Info tile. See SystemInfoFaceView. */
+        LIVE_SYSINFO,
+
         /**
          * The launcher's own settings (Display Properties).
          *
@@ -238,7 +241,8 @@ data class Tile(
          */
         val isProgramWidget: Boolean
             get() = this == LIVE_CLOCK || this == LIVE_WEATHER || this == LIVE_NEWS ||
-                this == LIVE_PHOTOS || this == LIVE_PEOPLE || this == LIVE_BATTERY
+                this == LIVE_PHOTOS || this == LIVE_PEOPLE || this == LIVE_BATTERY ||
+                this == LIVE_SYSINFO
 
         /** Whether the tile draws a reading of its own rather than a mark. */
         val isLiveWidget: Boolean

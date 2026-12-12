@@ -153,6 +153,13 @@ class TileView(
     /** Whether [batteryFace] is the front face right now. */
     private var hasBatteryFace = false
 
+    private var sysInfoFace: SystemInfoFaceView? = null
+    private var sysInfoReading: SystemInfo.Reading? = null
+    private var hasSysInfoFace = false
+
+    /** A face that is the whole tile at every footprint: the battery or System Info. */
+    private val hasFullFace: Boolean get() = hasBatteryFace || hasSysInfoFace
+
     /**
      * Who the mosaic fills itself from: the people the user starred, and the rest of the
      * book behind them. See [applyPeopleGrid], which decides how many of the second it
@@ -561,7 +568,7 @@ class TileView(
         // And a tile showing the whole of the weather at once has nothing to turn over
         // *to*: everything it would have turned through is already on the front. The
         // battery is the same - the charge is one reading, drawn.
-        if (hasWeatherFace || hasBatteryFace) return false
+        if (hasWeatherFace || hasFullFace) return false
         if (!hasFlipContent()) return false
         // A 1x1 app tile has no room for a title and a body; it carries the dot instead.
         // A widget's reverse is a bare reading, which fits anywhere.
@@ -2039,6 +2046,40 @@ class TileView(
         applyLabelVisibility()
         // Everything the tile could have turned to is on the front while the charge is
         // laid across it, so the corner goes with it. See [canFlip].
+        applyFlipCornerSize()
+    }
+
+    /**
+     * CPU, RAM, temperature and storage laid across the tile, at every footprint, the
+     * way the battery's face is. Null puts the tile back to its icon.
+     */
+    fun setSystemInfoFace(reading: SystemInfo.Reading?) {
+        sysInfoReading = reading
+        val show = reading != null
+        if (!show && sysInfoFace == null) return
+        val face = sysInfoFace ?: SystemInfoFaceView(context, palette).also {
+            sysInfoFace = it
+            it.visibility = GONE
+            frontFace.addView(it, LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT))
+        }
+        hasSysInfoFace = show
+        face.setReading(reading)
+        face.cell = cellSize()
+        face.visibility = if (show && !isEmptied) VISIBLE else GONE
+        if (show) {
+            iconRow.visibility = GONE
+            liveBox.visibility = GONE
+            flipAnimator?.cancel()
+            rotationX = 0f
+            if (showingBack) {
+                showingBack = false
+                applyNotificationState()
+            }
+        } else {
+            iconRow.visibility = if (isEmptied) GONE else VISIBLE
+            applyNotificationState()
+        }
+        applyLabelVisibility()
         applyFlipCornerSize()
     }
 
@@ -3524,7 +3565,7 @@ class TileView(
     private fun applyLiveFace() {
         // The mosaic, the weather and the battery are the whole tile when they are up, so
         // nothing else on the front is showing whatever it was last handed.
-        val taken = hasPeopleMosaic || hasWeatherFace || hasBatteryFace
+        val taken = hasPeopleMosaic || hasWeatherFace || hasFullFace
         // And a tile resting on its icon is showing the icon, whatever it is holding: the
         // rest is on its reverse, waiting for the next turn. See [restsOnIcon].
         val live = showsLive() && !taken && !restingOnIcon &&
@@ -3552,7 +3593,7 @@ class TileView(
      */
     private fun standingIn(): Boolean =
         tile.kind.isLiveWidget && notifications.isNotEmpty() &&
-            !hasLiveContent() && !hasPeopleMosaic && !hasWeatherFace && !hasBatteryFace
+            !hasLiveContent() && !hasPeopleMosaic && !hasWeatherFace && !hasFullFace
 
     private fun applyLabelVisibility() {
         val contentShowing = showingBack || mediaFace.visibility == VISIBLE
@@ -3634,6 +3675,9 @@ class TileView(
         // the same band. The band is nothing on the footprints that carry no name, which
         // is what puts the charge in the middle of a 1x1 rather than above a gap.
         batteryFace?.let {
+            if (it.paddingBottom != band) it.setPadding(0, 0, 0, band)
+        }
+        sysInfoFace?.let {
             if (it.paddingBottom != band) it.setPadding(0, 0, 0, band)
         }
         if (!tile.kind.isLiveWidget) return
@@ -3913,6 +3957,7 @@ class TileView(
         peopleMosaic?.applyPalette(p)
         weatherFace?.applyPalette(p)
         batteryFace?.applyPalette(p)
+        sysInfoFace?.applyPalette(p)
     }
 
     /**
@@ -3962,7 +4007,7 @@ class TileView(
         get() = backFace.visibility == VISIBLE ||
             mediaFace.visibility == VISIBLE ||
             (frontFace.visibility == VISIBLE &&
-                (liveBox.visibility == VISIBLE || hasWeatherFace || hasBatteryFace))
+                (liveBox.visibility == VISIBLE || hasWeatherFace || hasFullFace))
 
     /**
      * How much black goes over the photograph on this tile's face, 0 to 1.
@@ -4143,6 +4188,7 @@ class TileView(
             // is only how much room it has - but the cell it sizes itself from has moved,
             // and it is the setter that hands that over.
             if (batteryFace != null || batteryReading != null) setBatteryFace(batteryReading)
+            if (sysInfoFace != null || sysInfoReading != null) setSystemInfoFace(sysInfoReading)
             if (peopleMosaic != null || favourites.isNotEmpty() || otherPeople.isNotEmpty()) {
                 setPeopleMosaic(favourites, otherPeople)
             }
@@ -4260,7 +4306,7 @@ class TileView(
         // middle is the whole of what it is showing, and it wants sizing like anybody
         // else's. See [restsOnIcon].
         if (tile.kind.isLiveWidget && !standingIn() && !restingOnIcon &&
-            (showsLive() || hasBatteryFace)) {
+            (showsLive() || hasFullFace)) {
             super.onMeasure(widthMeasureSpec, heightMeasureSpec)
             return
         }

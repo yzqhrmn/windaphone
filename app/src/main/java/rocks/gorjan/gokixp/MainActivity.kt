@@ -1429,6 +1429,12 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             showBatteryDialog()
         }
 
+        // System Info: the tile is the program. Opening it goes to Android's own page
+        // about the phone, which has the model, the chip and the rest of the details.
+        systemAppActions["system.sysinfo"] = { _ ->
+            openWP81DeviceInfo()
+        }
+
         // Cortana, which is also where the search key goes - see the shell's onCortana.
         // Registered here as well so she can be pinned and opened from the app list like
         // anything else, the way the phone let Cortana be pinned to Start.
@@ -1629,6 +1635,19 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
                 name = "Metro Battery",
                 exeName = "battery.exe",
                 packageName = "system.battery",
+                icon = iconStore.square(tinted)
+            ))
+        }
+
+        // System Info: CPU, RAM, temperature and storage, live on its tile.
+        AppCompatResources.getDrawable(this, R.drawable.wp81_glyph_sysinfo)?.let { glyph ->
+            val tinted = glyph.mutate()
+            androidx.core.graphics.drawable.DrawableCompat.setTint(
+                tinted, themeManager.getWP81Accent())
+            systemApps.add(AppInfo(
+                name = "Metro System Info",
+                exeName = "sysinfo.exe",
+                packageName = "system.sysinfo",
                 icon = iconStore.square(tinted)
             ))
         }
@@ -7376,6 +7395,7 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         "system.alarms" to R.drawable.wp81_glyph_clock,
         "system.weather" to R.drawable.wp81_glyph_weather,
         "system.battery" to R.drawable.wp81_glyph_battery,
+        "system.sysinfo" to R.drawable.wp81_glyph_sysinfo,
         "system.files" to R.drawable.wp81_glyph_files,
         "system.photos" to R.drawable.wp81_glyph_photos,
         "system.cortana" to R.drawable.wp81_glyph_cortana,
@@ -9212,9 +9232,30 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
      * anybody is showing it.
      */
     private fun refreshWP81Battery() {
+        refreshWP81SystemInfo()
         if (!wp81HasProgramTile(rocks.gorjan.gokixp.wp81.Tile.Kind.LIVE_BATTERY)) return
         val face = wp81TileHost.batteryFace()
         for (start in wp81TileSurfaces()) start.setBatteryFace(face)
+    }
+
+    /**
+     * Hands every System Info tile a fresh reading. Rides along with the battery's
+     * refresh, so it runs on the live-tile tick and whenever tiles change.
+     */
+    private fun refreshWP81SystemInfo() {
+        if (!wp81HasProgramTile(rocks.gorjan.gokixp.wp81.Tile.Kind.LIVE_SYSINFO)) return
+        val reading = rocks.gorjan.gokixp.wp81.SystemInfo.sample(this)
+        for (start in wp81TileSurfaces()) start.setSystemInfoFace(reading)
+    }
+
+    /** Android's own page about the phone, for the System Info tile. */
+    private fun openWP81DeviceInfo() {
+        try {
+            startActivity(Intent(Settings.ACTION_DEVICE_INFO_SETTINGS)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
+        } catch (e: Exception) {
+            Log.w("MainActivity", "Could not open the phone's device info", e)
+        }
     }
 
     /**
@@ -9404,7 +9445,8 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             // The battery's face is up at every footprint, the 1x1 included, so this is
             // for the one moment it has none: a phone that will not say what the charge
             // is. Which is also the tile a folder draws of it while it is filed inside.
-            rocks.gorjan.gokixp.wp81.Tile.Kind.LIVE_BATTERY -> wp81SystemGlyphs[tile.packageName]
+            rocks.gorjan.gokixp.wp81.Tile.Kind.LIVE_BATTERY,
+            rocks.gorjan.gokixp.wp81.Tile.Kind.LIVE_SYSINFO -> wp81SystemGlyphs[tile.packageName]
             // The shell's own has no program behind it to take a mark from, so it is
             // given one of this shell's own. It shows wherever any other widget's icon
             // does: before the first reading is cached, and on the 1x1 - see
@@ -9480,6 +9522,8 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
             // happened to get there and what spent it. The same relation the weather tile
             // has to the forecast behind it.
             rocks.gorjan.gokixp.wp81.Tile.Kind.LIVE_BATTERY -> showBatteryDialog()
+
+            rocks.gorjan.gokixp.wp81.Tile.Kind.LIVE_SYSINFO -> openWP81DeviceInfo()
 
             rocks.gorjan.gokixp.wp81.Tile.Kind.SETTINGS -> openWP81Settings()
         }

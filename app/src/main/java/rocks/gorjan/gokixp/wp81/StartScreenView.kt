@@ -587,6 +587,13 @@ class StartScreenView(
         }
     }
 
+    /** Hands every System Info tile the latest reading. */
+    fun setSystemInfoFace(reading: SystemInfo.Reading?) {
+        forEachTileView {
+            if (it.tile.kind == Tile.Kind.LIVE_SYSINFO) it.setSystemInfoFace(reading)
+        }
+    }
+
     /** Hands every tile the loader it fetches face pictures through. */
     fun setBackdropLoader(loader: (String, (android.graphics.Bitmap?) -> Unit) -> Unit) {
         forEachTileView { it.backdropLoader = loader }
