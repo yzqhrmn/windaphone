@@ -2146,7 +2146,11 @@ class MetroFilesApp(
             return
         }
         if (FileThumbnails.kindOf(file) == FileThumbnails.Kind.IMAGE) {
-            viewer.show(file, standInFor(file))
+            // The other pictures in the same folder, so a swipe moves to the next one.
+            val siblings = file.parentFile?.let { dir ->
+                picturesIn(dir).filter { FileThumbnails.kindOf(it) == FileThumbnails.Kind.IMAGE && it.canRead() }
+            } ?: listOf(file)
+            viewer.show(file, standInFor(file), siblings)
             return
         }
         onOpen(file)

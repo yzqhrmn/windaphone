@@ -1083,7 +1083,12 @@ class PhotosApp(
             playVideo(shot)
             return
         }
-        viewer.show(file, (image.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap)
+        // The pictures on the page the tap came from, in its order, for swiping through.
+        // Clips are left out: they open in their own player, not here.
+        val siblings = (activeGrid()?.items ?: all)
+            .filter { !it.video && it.path != null }
+            .map { File(it.path!!) }
+        viewer.show(file, (image.drawable as? android.graphics.drawable.BitmapDrawable)?.bitmap, siblings)
     }
 
     private fun openUri(shot: Shot) {

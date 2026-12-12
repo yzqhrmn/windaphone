@@ -7,15 +7,20 @@ import android.graphics.ImageDecoder
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import android.util.LruCache
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
-import android.widget.ImageView
+import androidx.recyclerview.widget.LinearLayoutManager
+import androidx.recyclerview.widget.PagerSnapHelper
+import androidx.recyclerview.widget.RecyclerView
 import rocks.gorjan.gokixp.wp81.MetroAppBar
 import rocks.gorjan.gokixp.wp81.MetroPageTransition
 import rocks.gorjan.gokixp.wp81.WP81Palette
 import java.io.File
 import java.util.concurrent.Executors
+import kotlin.math.abs
 
 /**
  * One photograph, filling the window, with the three things you do to a photograph along
@@ -56,7 +61,29 @@ class PhotoViewer(
     private val handler = Handler(Looper.getMainLooper())
 
     private val layer = FrameLayout(context)
-    private val picture = ImageView(context)
+
+    /**
+     * The pictures side by side, one to a screen: swipe for the next or the one before.
+     * Each page is a [ZoomImageView], so a picture can be pinched or double-tapped into,
+     * and a drag that pans one to its edge carries on into its neighbour.
+     */
+    private val pager = RecyclerView(context)
+    private val pagerLayout = LinearLayoutManager(context, LinearLayoutManager.HORIZONTAL, false)
+    private val adapter = Pages()
+
+    /** The pictures that can be swiped through, in order, and the stand-in for the one opened. */
+    private var files: List<File> = emptyList()
+    private var standInFile: File? = null
+    private var standIn: Bitmap? = null
+
+    /**
+     * Full pictures already read, by path. Small: a screen-sized bitmap is several
+     * megabytes, and only the one up and its two neighbours are ever wanted at once.
+     */
+    private val decoded = LruCache<String, Bitmap>(CACHE_PICTURES)
+
+    /** Where in [files] the viewer is, for reads queued behind a fast run of swipes. */
+    @Volatile private var around = 0
     private val barSlot = FrameLayout(context)
     private val turn = MetroPageTransition(layer)
 
@@ -85,11 +112,21 @@ class PhotoViewer(
         layer.isClickable = true
         layer.visibility = View.GONE
 
-        picture.scaleType = ImageView.ScaleType.FIT_CENTER
+        pager.layoutManager = pagerLayout
+        pager.adapter = adapter
+        pager.itemAnimator = null
+        pager.overScrollMode = View.OVER_SCROLL_NEVER
+        pager.setHasFixedSize(true)
+        PagerSnapHelper().attachToRecyclerView(pager)
+        pager.addOnScrollListener(object : RecyclerView.OnScrollListener() {
+            override fun onScrollStateChanged(rv: RecyclerView, newState: Int) {
+                if (newState == RecyclerView.SCROLL_STATE_IDLE) settled()
+            }
+        })
         // Above the strip rather than under it. The strip is opaque, and a picture running
         // beneath it would be a picture with its bottom inch missing - which on a
         // photograph of people is usually the part that was being looked at.
-        layer.addView(picture, FrameLayout.LayoutParams(MATCH, MATCH).apply {
+        layer.addView(pager, FrameLayout.LayoutParams(MATCH, MATCH).apply {
             bottomMargin = dp(MetroAppBar.HEIGHT_DP)
         })
         layer.addView(barSlot, FrameLayout.LayoutParams(MATCH, WRAP, Gravity.BOTTOM))
@@ -110,12 +147,23 @@ class PhotoViewer(
      * having missed the tap - whereas the small one, blown up and soft for two hundred
      * milliseconds, reads as the picture arriving. It is the thing the user just tapped,
      * so it is also the right thing to be looking at while the real one is read.
+     *
+     * [siblings] are the pictures a swipe moves through - the grid or folder the tap came
+     * from, in its order. [file] is put in it if it is missing.
      */
-    fun show(file: File, standIn: Bitmap?) {
+    fun show(file: File, standIn: Bitmap?, siblings: List<File> = listOf(file)) {
         if (released) return
         showing = file
         opening++
-        picture.setImageBitmap(standIn)
+        decoded.evictAll()
+        val list = if (siblings.any { it.path == file.path }) siblings else listOf(file)
+        files = list
+        standInFile = file
+        this.standIn = standIn
+        @Suppress("NotifyDataSetChanged")
+        adapter.notifyDataSetChanged()
+        val at = list.indexOfFirst { it.path == file.path }.coerceAtLeast(0)
+        pagerLayout.scrollToPositionWithOffset(at, 0)
         fillBar(file)
         layer.alpha = 0f
         layer.visibility = View.VISIBLE
@@ -123,7 +171,32 @@ class PhotoViewer(
         // know how tall the page is to find it, which it does not until this one has been
         // laid out for the first time.
         layer.post { if (!released && showing != null) turn.playIn() }
-        read(file, opening)
+        prefetchAround(at)
+    }
+
+    /** A swipe has come to rest on a picture: it is now the one the strip acts on. */
+    private fun settled() {
+        if (released || showing == null) return
+        val at = pagerLayout.findFirstCompletelyVisibleItemPosition()
+        val file = files.getOrNull(at) ?: return
+        if (file.path != showing?.path) {
+            showing = file
+            fillBar(file)
+            // The ones swiped away from go back to fitting the screen, ready for a return.
+            for (i in 0 until pager.childCount) {
+                val v = pager.getChildAt(i) as? ZoomImageView ?: continue
+                if (pager.getChildAdapterPosition(v) != at) v.resetZoom()
+            }
+        }
+        prefetchAround(at)
+    }
+
+    private fun prefetchAround(at: Int) {
+        around = at
+        for (i in listOf(at, at + 1, at - 1)) {
+            val f = files.getOrNull(i) ?: continue
+            if (decoded.get(f.path) == null) read(f, opening) { }
+        }
     }
 
     fun hide() {
@@ -132,7 +205,12 @@ class PhotoViewer(
         // Anything still being read is now for a picture nobody is looking at.
         opening++
         turn.playOut {
-            picture.setImageDrawable(null)
+            files = emptyList()
+            standIn = null
+            standInFile = null
+            decoded.evictAll()
+            @Suppress("NotifyDataSetChanged")
+            adapter.notifyDataSetChanged()
             barSlot.removeAllViews()
             bar = null
         }
@@ -173,14 +251,51 @@ class PhotoViewer(
         barSlot.addView(strip, FrameLayout.LayoutParams(MATCH, WRAP))
     }
 
-    private fun read(file: File, at: Int) {
+    /** Reads [file] off the disk, keeps it, and hands it to [done] unless the viewer moved on. */
+    private fun read(file: File, at: Int, done: (Bitmap) -> Unit) {
+        val index = files.indexOfFirst { it.path == file.path }
         executor.execute {
-            val full = decode(file)
+            // Swiped well past it while it waited its turn: nobody is going to see it.
+            if (at != opening || abs(index - around) > NEAR) return@execute
+            val full = decoded.get(file.path) ?: decode(file)?.also { decoded.put(file.path, it) }
             handler.post {
                 // Closed while this was being read, or a second picture opened over it.
                 if (released || at != opening || full == null) return@post
-                picture.setImageBitmap(full)
+                done(full)
             }
+        }
+    }
+
+    private inner class Pages : RecyclerView.Adapter<RecyclerView.ViewHolder>() {
+        override fun getItemCount() = files.size
+
+        override fun onCreateViewHolder(parent: ViewGroup, viewType: Int): RecyclerView.ViewHolder {
+            val v = ZoomImageView(context).apply {
+                layoutParams = RecyclerView.LayoutParams(MATCH, MATCH)
+            }
+            return object : RecyclerView.ViewHolder(v) {}
+        }
+
+        override fun onBindViewHolder(holder: RecyclerView.ViewHolder, position: Int) {
+            val v = holder.itemView as ZoomImageView
+            val file = files[position]
+            v.tag = file.path
+            val have = decoded.get(file.path)
+            if (have != null) {
+                v.setImageBitmap(have)
+                return
+            }
+            v.setImageBitmap(if (file.path == standInFile?.path) standIn else null)
+            read(file, opening) { full ->
+                // The page may since have been recycled for another picture.
+                if (v.tag == file.path) v.setImageBitmap(full)
+            }
+        }
+
+        override fun onViewRecycled(holder: RecyclerView.ViewHolder) {
+            val v = holder.itemView as ZoomImageView
+            v.tag = null
+            v.setImageDrawable(null)
         }
     }
 
@@ -229,6 +344,12 @@ class PhotoViewer(
 
         /** A floor under the decode, for the case where the window has no size to report. */
         private const val MIN_BOX = 1080
+
+        /** The picture up, its two neighbours, and one more for a quick swipe back. */
+        private const val CACHE_PICTURES = 4
+
+        /** How far from the picture up a queued read is still worth doing. */
+        private const val NEAR = 2
 
         /** One at a time: only one picture is ever being looked at. */
         private val executor = Executors.newSingleThreadExecutor()
