@@ -20,7 +20,7 @@ It is the sibling of [Windows Launcher](https://github.com/jovanovski/windowslau
 ### Start screen
 - A vertically scrolling wall of live tiles. Hold one to enter edit mode and drag it in the same gesture, exactly as the phone did; every tile then shows an unpin button and a resize chevron.
 - Three footprints and then some: small, medium and wide, plus one-row strips two to four cells across and two-column blocks three or four rows deep.
-- Live tiles the shell provides: clock, calendar, weather, air quality, news, your camera roll turning over one picture at a time, and a mosaic of your contacts' faces.
+- Live tiles the shell provides: clock, calendar, weather, air quality, news, your camera roll turning over one picture at a time, a mosaic of your contacts' faces, and System Info - CPU, RAM, temperature and storage, refreshed every two seconds.
 - App tiles carry notification counts and the latest line the app posted, if you give the launcher notification access.
 - A colour per tile or one accent for all of them, folders made by holding one tile over another, and a hidden set for the tiles you want off the wall but not off the phone.
 - Third-party apps get a flat white glyph where they ship a themed (monochrome) icon or a notification silhouette, and their own artwork where they don't - which is what a real WP8.1 Start screen looked like.
@@ -57,7 +57,7 @@ It is the sibling of [Windows Launcher](https://github.com/jovanovski/windowslau
 - **Weather** - current conditions, the day, the week and other places, on one panorama. Fed by [Open-Meteo](https://open-meteo.com/); the Start tile, the app and the forecast panel all read the same fetch.
 - **News** - the tile's stories opened out, a section per outlet. BBC, The Guardian, NPR, Al Jazeera, Deutsche Welle, Sky News, The Verge and Ars Technica, each one switchable in settings.
 - **Alarms** - alarms, stopwatch and countdown on one panorama. Alarms survive a reboot and ring over the lock screen.
-- **Photos** - every picture newest first, favourites and albums, read straight from MediaStore. Grid, list or large layouts, pinch to change the columns, sort by date or name, and a select mode where you swipe across pictures to pick many at once.
+- **Photos** - every picture newest first, favourites and albums, read straight from MediaStore. Grid, list or large layouts, pinch to change the columns, sort by date or name, and a select mode where you swipe across pictures to pick many at once. Open a picture and swipe for the next or previous one; pinch or double-tap to zoom, and drag a zoomed picture past its edge to move on.
 - **Files** - the plain file list WP8.1 finally got in 2014, with recents, a select mode, new folders and a clipboard that survives closing the app.
 - **Notepad** - notes and an archive as two sections of one panorama, with pictures from the camera or the gallery. The same notes the desktop launcher keeps, in the same place.
 - **Calculator**, **Minesweeper** and **Solitaire** - the phone versions: no window, no chrome, the field or the keypad *is* the page.
@@ -113,6 +113,8 @@ The original launcher by Gorjan Jovanovski ([jovanovski/windowsphonelauncher](ht
 
 **Apps**
 - New **Photos** app with layouts, pinch-to-zoom grid, favourites, albums and swipe selecting.
+- The picture viewer (Photos and Files) swipes between pictures, with pinch and double-tap zoom.
+- New **System Info** live tile: CPU, RAM, temperature and storage on the tile itself.
 - **Phone** merges favourites, dialer, history and contacts in one panorama: T9 name search, speed dial, missed-call badge, history filters and per-call times.
 - **Files** opens faster: the photos page and its picture work are skipped.
 - **Messaging** text stays readable on any accent.
@@ -128,6 +130,7 @@ The original launcher by Gorjan Jovanovski ([jovanovski/windowsphonelauncher](ht
 **Shell and settings**
 - Settings as WP8.1 pivots with search, a stylised icons page, a permissions page with a first-run prompt, save/load/share of all settings or just a Start style, and an animation speed slider.
 - Action Center with toggles, sliders, media controls and drag reorder; a second pull shows every toggle.
+- About page for this fork, with credit to the original author and a donate row in settings.
 - Screen recorder, navigation bar over other apps, task switcher, voice ask, rotation per screen, wallpaper modes and EXIF-aware backgrounds.
 - A full haptics vocabulary (see "Getting around").
 - Overlays always clear the navigation bar.
