@@ -224,13 +224,17 @@ class WelcomeApp(
         }
         column.addView(versionLabel, wide())
 
+        column.addView(link("donate to project", COFFEE_URL), wide())
+
         column.addView(body(WELCOME_TEXT), wide())
+        column.addView(link("full list of my changes", CHANGES_URL), wide())
+        column.addView(body(WELCOME_MORE_TEXT).apply { setPadding(0, dp(14), 0, 0) }, wide())
 
         // As rows: a phone is a poor place to aim at a word in the middle of a paragraph.
         // The address is not among them - it is in the text above, where Linkify has
         // already made it tappable, and twice is once too many.
         column.addView(link("the source, on GitHub", GITHUB_URL), wide())
-        column.addView(link("donate to project", COFFEE_URL), wide())
+        column.addView(link("the original project, by $ORIGINAL_AUTHOR", ORIGINAL_URL), wide())
         return column
     }
 
@@ -395,23 +399,24 @@ class WelcomeApp(
         setLineSpacing(0f, 1.05f)
         // Anything that looks like an address is one, the way the desktop welcome does it.
         Linkify.addLinks(this, Linkify.WEB_URLS or Linkify.EMAIL_ADDRESSES)
-        // And the name of whoever wrote it, which looks like nothing at all but is the
-        // one link in the paragraph worth having. Added after Linkify, which replaces
+        // And the names of the people who made it, which look like nothing at all but are
+        // the links in the paragraph worth having. Added after Linkify, which replaces
         // whatever spans it finds on the text rather than adding to them.
-        linkName(this)
+        linkName(this, AUTHOR, AUTHOR_URL)
+        linkName(this, ORIGINAL_AUTHOR, ORIGINAL_AUTHOR_URL)
         movementMethod = LinkMovementMethod.getInstance()
         setLinkTextColor(palette.accent)
     }
 
-    /** Makes the author's name in [view] open his site. */
-    private fun linkName(view: TextView) {
+    /** Makes [name] in [view] open [url]. */
+    private fun linkName(view: TextView, name: String, url: String) {
         val text = view.text?.toString() ?: return
-        val start = text.indexOf(AUTHOR)
+        val start = text.indexOf(name)
         if (start < 0) return
         val spannable = android.text.SpannableString(view.text)
         spannable.setSpan(
             object : android.text.style.ClickableSpan() {
-                override fun onClick(widget: View) = onOpenLink(AUTHOR_URL)
+                override fun onClick(widget: View) = onOpenLink(url)
 
                 override fun updateDrawState(paint: android.text.TextPaint) {
                     super.updateDrawState(paint)
@@ -419,7 +424,7 @@ class WelcomeApp(
                     paint.isUnderlineText = false
                 }
             },
-            start, start + AUTHOR.length,
+            start, start + name.length,
             android.text.Spanned.SPAN_EXCLUSIVE_EXCLUSIVE
         )
         view.text = spannable
@@ -442,7 +447,7 @@ class WelcomeApp(
 
     private fun wide() = LinearLayout.LayoutParams(MATCH, WRAP)
 
-    private companion object {
+    companion object {
         const val MATCH = LinearLayout.LayoutParams.MATCH_PARENT
         const val WRAP = LinearLayout.LayoutParams.WRAP_CONTENT
 
@@ -458,10 +463,19 @@ class WelcomeApp(
         const val CHECKING_TEXT = "checking for updates…"
 
         val GITHUB_URL = "https://github.com/${rocks.gorjan.gokixp.MainActivity.GITHUB_REPO}/"
-        const val COFFEE_URL = "https://buymeacoffee.com/jovanovski"
+        const val COFFEE_URL = "https://buymeacoffee.com/yzqhrmn"
 
-        const val AUTHOR = "Gorjan Jovanovski"
-        const val AUTHOR_URL = "https://gorjan.rocks"
+        /** Who makes WindaPhone. */
+        const val AUTHOR = "Ayaz Valiyev"
+        const val AUTHOR_URL = "https://github.com/yzqhrmn"
+
+        /** Who made the launcher it is forked from, credited in the about text. */
+        const val ORIGINAL_AUTHOR = "Gorjan Jovanovski"
+        const val ORIGINAL_AUTHOR_URL = "https://gorjan.rocks"
+        const val ORIGINAL_URL = "https://github.com/jovanovski/windowsphonelauncher"
+
+        /** The README's own list of everything this fork added. */
+        val CHANGES_URL = "${GITHUB_URL}#what-changed-compared-to-the-original"
 
         /**
          * The desktop welcome's own text, less the line about the music - there is none
@@ -511,10 +525,23 @@ class WelcomeApp(
         )
 
         const val WELCOME_TEXT =
-            "WindaPhone is built on Windows Phone Launcher, a passion project from Gorjan " +
-                "Jovanovski, a developer who grew up with the Metro design and wanted the same " +
-                "experience on a modern, usable phone.\n\n" +
-                "Swipe across for tips and tricks, for the permissions the launcher asks for, " +
+            "WindaPhone is made by Ayaz Valiyev.\n\n" +
+                "I'm thankful to Gorjan Jovanovski for his build: Windows Phone Launcher, " +
+                "the passion project this is forked from. The original shell, apps and " +
+                "design are his work, and all credit for them goes to him.\n\n" +
+                "Features added by me:\n" +
+                "\u2022 Photos app, with a viewer you can swipe and zoom\n" +
+                "\u2022 Phone with favourites, dialer, history and contacts in one place\n" +
+                "\u2022 Action Center, task switcher and screen recorder\n" +
+                "\u2022 Keyboard: Azerbaijani and Russian, on-device dictation, clipboard history\n" +
+                "\u2022 App list sorting, search across contacts, messages and files\n" +
+                "\u2022 Locked hidden apps\n" +
+                "\u2022 Tile resizing, folder options, undo and any colour for tiles\n" +
+                "\u2022 Settings search, backup and restore\n" +
+                "\u2022 A smaller, faster app"
+
+        const val WELCOME_MORE_TEXT =
+            "Swipe across for tips and tricks, for the permissions the launcher asks for, " +
                 "and for what changed in this version.\n\n" +
                 "All the copyrighted information belongs to their respective authors; the " +
                 "aim here is to recreate nostalgia for fun.\n\n" +

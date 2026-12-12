@@ -148,7 +148,7 @@ internal fun MainActivity.wireWP81Settings(shell: rocks.gorjan.gokixp.wp81.WP81S
         rocks.gorjan.gokixp.wp81.HiddenAppsLock.setBiometricOn(this, on)
     }
     shell.appList.onUnlockHidden = { onUnlocked -> unlockHiddenApps(onUnlocked) }
-    shell.settingsPage.onPhoneSettings = { openPhoneSettings() }
+    shell.settingsPage.onDonate = { openUrlShortcut(rocks.gorjan.gokixp.apps.welcome.WelcomeApp.COFFEE_URL) }
     // Welcome, opened over settings rather than in place of it - it is a program, and
     // it comes up in a window like every other one. Closing it leaves the user where
     // they were, which is the list they opened it from.

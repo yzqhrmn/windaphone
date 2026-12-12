@@ -3972,31 +3972,6 @@ class MainActivity : AppCompatActivity(), AppChangeListener {
         }
     }
 
-    /**
-     * Android's own settings, from the row at the foot of this launcher's.
-     *
-     * The top of them rather than any particular screen: what somebody wants from here is
-     * unknown - the network, the volume, the clock, a permission - and the phone's own
-     * front page is the one place all of it is reachable from.
-     *
-     * NEW_TASK because this leaves the launcher: the settings app belongs in its own entry
-     * in the task switcher, not stacked on top of the home screen, or backing out of it
-     * would land on Start with settings still notionally underneath.
-     *
-     * A phone with no settings activity to open is not a phone, but the launcher is a home
-     * screen and cannot afford to take that on faith - see the same guard on every other
-     * screen this hands over to.
-     */
-    internal fun openPhoneSettings() {
-        try {
-            startActivity(
-                Intent(Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK))
-        } catch (e: Exception) {
-            Log.w("MainActivity", "Could not open the phone's settings", e)
-            showNotification("Settings", "This phone has no settings screen to open")
-        }
-    }
-
     /** This app's own page in Android settings, for a permission already granted. */
     private fun openAppSettings() {
         try {

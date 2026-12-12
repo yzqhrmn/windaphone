@@ -8,6 +8,7 @@ import android.graphics.drawable.GradientDrawable
 import android.graphics.drawable.LayerDrawable
 import android.view.Gravity
 import android.view.View
+import android.view.ViewGroup
 import android.widget.FrameLayout
 import android.widget.HorizontalScrollView
 import android.widget.ImageView
@@ -184,8 +185,8 @@ class WP81SettingsView(
     /** Tapping the row that opens the keyboard's own settings. */
     var onKeyboard: (() -> Unit)? = null
 
-    /** Tapping the row that opens Android's own settings. */
-    var onPhoneSettings: (() -> Unit)? = null
+    /** Tapping the donate row under "about". */
+    var onDonate: (() -> Unit)? = null
 
     /** Tapping the row that opens Welcome. */
     var onAbout: (() -> Unit)? = null
@@ -598,25 +599,11 @@ class WP81SettingsView(
      * with it, with nothing left pointing at them. About is where a phone keeps those,
      * and it is where somebody looks for them.
      */
-    /**
-     * Android's own settings, which are the ones this page is not.
-     *
-     * Everything above this row is the launcher's: what Start looks like, what the tiles
-     * do, where links open. None of it is the *phone's* - the volume, the network, the
-     * clock, the permissions - and a shell that has taken over the home screen is a shell
-     * that has taken away the usual way to those, which is the settings app's own icon in
-     * a list somebody now reaches through this launcher.
-     *
-     * Named for what is behind it rather than "android settings", because the user's phone
-     * is the subject and Android is an implementation detail of it. Windows Phone drew no
-     * such line - its settings page held both, system and applications, under one heading -
-     * so the nearest honest thing is to say which of the two this row hands over to.
-     */
-    private val phoneSettingsRow =
-        ActionRow("phone settings", ROOT_LABEL_SP) { _ -> onPhoneSettings?.invoke() }
-            .also { it.setDetail("android's own settings, outside the launcher") }
-
     private val aboutRow = ActionRow("about", ROOT_LABEL_SP) { _ -> onAbout?.invoke() }
+
+    /** Under "about", in the same shape: opens the donation page. */
+    private val donateRow = ActionRow("donate to project", ROOT_LABEL_SP) { _ -> onDonate?.invoke() }
+        .also { it.setDetail("support WindaPhone with a coffee") }
 
     // ---------------------------------------------------------------- search settings
 
@@ -1221,13 +1208,10 @@ class WP81SettingsView(
         // at once, and it is the row somebody looks for when they have a new phone.
         rootColumn.addView(categoryRow(Category.PERMISSIONS).view, wide())
         rootColumn.addView(categoryRow(Category.BACKUP).view, wide())
-        // Then out of the launcher altogether. Below every setting this page can change,
-        // because it changes none of them - it is the way to the other settings screen,
-        // and putting it among the shell's own would read as one more of them.
-        rootColumn.addView(phoneSettingsRow.view, wide())
         // Last, as it was on the phone: it is the one row that is not a setting at all.
         aboutRow.setDetail("tips & tricks, permissions, release notes")
         rootColumn.addView(aboutRow.view, wide())
+        rootColumn.addView(donateRow.view, wide())
 
         // "theme" here is dark against light, not a shell to switch to. This launcher is
         // the Windows Phone shell and has nothing to switch to - the desktop themes it
@@ -1533,12 +1517,12 @@ class WP81SettingsView(
             pivotTitles += title
             pivotPages += c
         }
-        // The phone's own settings and about, on a last page of their own.
+        // About and donate, on a last page of their own.
         val more = LinearLayout(context).apply { orientation = LinearLayout.VERTICAL }
-        detach(phoneSettingsRow.view)
         detach(aboutRow.view)
-        more.addView(phoneSettingsRow.view, wide())
+        detach(donateRow.view)
         more.addView(aboutRow.view, wide())
+        more.addView(donateRow.view, wide())
         pivot.addPage("about", pivotPage(more).also { pivotPageViews += it })
         pivotTitles += "about"
         pivotPages += null
@@ -2469,6 +2453,7 @@ class WP81SettingsView(
         customAccentRow.repaint()
         keyboardRow.repaint()
         aboutRow.repaint()
+        donateRow.repaint()
         iconPackRow.repaint()
         stylizeRow.repaint()
         p.applyToField(iconAppsSearch)
