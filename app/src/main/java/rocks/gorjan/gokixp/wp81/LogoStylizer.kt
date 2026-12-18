@@ -75,6 +75,10 @@ object LogoStylizer {
             )) {
                 if (j < 0 || plate[j] || !opaque[j]) continue
                 if (dist(px[i], px[j]) > 24) continue
+                // Never onto an edge pixel. Along a curved logo edge the anti-aliased fringe
+                // is a chain of in-between colours, each a gentle step from the last, and the
+                // flood would walk it from the plate into the logo (McDonald's yellow M on red).
+                if (isFringe(px, opaque, j)) continue
                 plate[j] = true
                 queue[tail++] = j
             }
@@ -171,6 +175,17 @@ object LogoStylizer {
         if (r < l) return true
         val box = (r - l + 1) * (b - t + 1)
         return box > SIZE * SIZE * 0.3f && ink > box * 0.82f
+    }
+
+    /** Whether a pixel sits on a sharp colour edge: an opaque neighbour differs from it a lot. */
+    private fun isFringe(px: IntArray, opaque: BooleanArray, i: Int): Boolean {
+        val x = i % SIZE; val y = i / SIZE
+        val c = px[i]
+        if (x > 0 && opaque[i - 1] && dist(px[i - 1], c) > 60) return true
+        if (x < SIZE - 1 && opaque[i + 1] && dist(px[i + 1], c) > 60) return true
+        if (y > 0 && opaque[i - SIZE] && dist(px[i - SIZE], c) > 60) return true
+        if (y < SIZE - 1 && opaque[i + SIZE] && dist(px[i + SIZE], c) > 60) return true
+        return false
     }
 
     private fun toBitmap(px: IntArray): Bitmap =
