@@ -329,7 +329,9 @@ class WindowsDialog @JvmOverloads constructor(
                 } else if (!isMaximized) {
                     centerWindowFrame()
                 }
-                windowFrame.visibility = View.VISIBLE
+                // Not if it was put away before its first frame: showing it then left a window
+                // on screen that the shell counted as minimised, and back and Start both ignored it.
+                if (!isMinimized) windowFrame.visibility = View.VISIBLE
             } else {
                 // Only wait for layout if dimensions aren't ready yet
                 windowFrame.viewTreeObserver.addOnGlobalLayoutListener(object : android.view.ViewTreeObserver.OnGlobalLayoutListener {
@@ -346,7 +348,9 @@ class WindowsDialog @JvmOverloads constructor(
                         } else if (!isMaximized) {
                             centerWindowFrame()
                         }
-                        windowFrame.visibility = View.VISIBLE
+                        // Not if it was put away before its first frame: showing it then left a window
+                        // on screen that the shell counted as minimised, and back and Start both ignored it.
+                        if (!isMinimized) windowFrame.visibility = View.VISIBLE
                     }
                 })
             }
